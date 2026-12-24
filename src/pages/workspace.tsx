@@ -1,16 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import { Icon, Modal, EmptyState, Switch, useToast, Meter, PnL, ModernSelect } from '../components/ui';
+import { RichEditor, NoteHtml } from '../components/editor';
 import { useStore, money, dateFmt, int } from '../lib/store';
 import { useNav } from '../lib/nav';
 import { computeMetrics, netPnl } from '../lib/calc';
 import { uid } from '../lib/seed';
+import { excerpt, looksLikeHtml, sanitizeHtml, stripHtml } from '../lib/noteHtml';
 import type { Strategy } from '../lib/types';
 
 /* ================= STRATEGIES ================= */
-const STRAT_COLORS = ['#2dd4bf', '#a3e635', '#38bdf8', '#fbbf24', '#a78bfa', '#fb7185'];
+const STRAT_COLORS = ['#6156d8', '#84cc16', '#38bdf8', '#f79009', '#a78bfa', '#f04438'];
 const STRAT_TEMPLATES: Omit<Strategy, 'id'>[] = [
-  { name: 'Pullback to value', description: 'Buy/sell pullbacks toward VWAP or a marked level after the opening drive.', market: 'Stocks · US equities', timeframe: '5m / 15m', entryRules: 'Wait for the pullback to hold the level and print a confirmation candle in the trade direction.', exitRules: 'Partials at 1R and 2R. Trail the remainder to the next level.', riskRules: '0.5% max risk. No averaging losers.', checklist: ['Level marked pre-market', 'Invalidation defined', 'Size from stop'], color: '#2dd4bf' },
-  { name: 'Breakout & retest', description: 'Trade range breaks only after a successful retest holds.', market: 'Futures · ES/NQ', timeframe: '15m', entryRules: 'Break with volume, retest the broken level, enter on the hold.', exitRules: 'Target measured move; exit if the retest fails back inside the range.', riskRules: 'Full stop below the retest low/high. Max 2 attempts per range.', checklist: ['Range defined', 'Volume confirmed', 'Retest held'], color: '#a3e635' },
+  { name: 'Pullback to value', description: 'Buy/sell pullbacks toward VWAP or a marked level after the opening drive.', market: 'Stocks · US equities', timeframe: '5m / 15m', entryRules: 'Wait for the pullback to hold the level and print a confirmation candle in the trade direction.', exitRules: 'Partials at 1R and 2R. Trail the remainder to the next level.', riskRules: '0.5% max risk. No averaging losers.', checklist: ['Level marked pre-market', 'Invalidation defined', 'Size from stop'], color: '#6156d8' },
+  { name: 'Breakout & retest', description: 'Trade range breaks only after a successful retest holds.', market: 'Futures · ES/NQ', timeframe: '15m', entryRules: 'Break with volume, retest the broken level, enter on the hold.', exitRules: 'Target measured move; exit if the retest fails back inside the range.', riskRules: 'Full stop below the retest low/high. Max 2 attempts per range.', checklist: ['Range defined', 'Volume confirmed', 'Retest held'], color: '#84cc16' },
   { name: 'Fade the extremes', description: 'Mean-reversion fades at statistically stretched levels with weakening momentum.', market: 'Crypto · majors', timeframe: '1h / daily', entryRules: 'Price ≥ 2× ATR from value + momentum divergence or failed continuation.', exitRules: 'Take profit toward the mean; stop above/below the extreme.', riskRules: 'Smaller size (counter-trend). No adds.', checklist: ['Stretch measured', 'Divergence noted', 'Mean target marked'], color: '#38bdf8' },
 ];
 
@@ -181,7 +183,7 @@ export function Notebook() {
   const [search, setSearch] = useState('');
   const [folder, setFolder] = useState('all');
   const folders = useMemo(() => [...new Set(state.notes.map((n) => n.folder))], [state.notes]);
-  const filtered = state.notes.filter((n) => (folder === 'all' || n.folder === folder) && (`${n.title} ${n.body} ${n.tags.join(' ')}`.toLowerCase().includes(search.toLowerCase())));
+  const filtered = state.notes.filter((n) => (folder === 'all' || n.folder === folder) && (`${n.title} ${stripHtml(n.body)} ${n.tags.join(' ')}`.toLowerCase().includes(search.toLowerCase())));
   const active = state.notes.find((n) => n.id === activeId) ?? null;
 
   const [draft, setDraft] = useState<{ title: string; body: string; folder: string; tags: string; linkedTradeId: string; linkedStrategyId: string } | null>(null);
@@ -196,7 +198,9 @@ export function Notebook() {
   const save = () => {
     if (!active || !draft) return;
     if (!draft.title.trim()) { toast('Give the note a title first.'); return; }
-    patch((s) => ({ ...s, notes: s.notes.map((n) => n.id === active.id ? { ...n, title: draft.title.trim(), body: draft.body, folder: draft.folder || 'Journal', tags: draft.tags.split(',').map((t) => t.trim()).filter(Boolean), linkedTradeId: draft.linkedTradeId || undefined, linkedStrategyId: draft.linkedStrategyId || undefined, updatedAt: new Date().toISOString() } : n) }));
+    // HTML bodies are sanitised on save; untouched legacy plain-text stays as-is.
+    const body = looksLikeHtml(draft.body) ? sanitizeHtml(draft.body) : draft.body;
+    patch((s) => ({ ...s, notes: s.notes.map((n) => n.id === active.id ? { ...n, title: draft.title.trim(), body, folder: draft.folder || 'Journal', tags: draft.tags.split(',').map((t) => t.trim()).filter(Boolean), linkedTradeId: draft.linkedTradeId || undefined, linkedStrategyId: draft.linkedStrategyId || undefined, updatedAt: new Date().toISOString() } : n) }));
     toast('Note saved.');
   };
   const remove = () => {
@@ -230,7 +234,7 @@ export function Notebook() {
             <button key={n.id} onClick={() => setActiveId(n.id)} aria-pressed={activeId === n.id} style={{ textAlign: 'left', background: activeId === n.id ? 'var(--panel2)' : 'var(--panel)', border: `1px solid ${activeId === n.id ? 'var(--teal)' : 'var(--border)'}`, borderRadius: 12, padding: '11px 13px', color: 'var(--text)', width: '100%' }}>
               <b className="small">{n.title}</b>
               <span className="tiny muted" style={{ display: 'block', marginTop: 2 }}>{n.folder} · {dateFmt(n.updatedAt)}{n.isDemo ? ' · sample' : ''}</span>
-              <span className="tiny muted" style={{ display: 'block', marginTop: 3 }}>{n.body.replace(/[#*-]/g, '').slice(0, 90)}…</span>
+              <span className="tiny muted" style={{ display: 'block', marginTop: 3 }}>{excerpt(n.body, 90) || 'Empty note'}</span>
               {n.tags.length > 0 && <span className="hrow mt8" style={{ flexWrap: 'wrap' }}>{n.tags.map((t) => <span key={t} className="tagchip">{t}</span>)}</span>}
             </button>
           ))}
@@ -250,7 +254,16 @@ export function Notebook() {
                     options={[{ value: '', label: 'None' }, ...state.strategies.map((s) => ({ value: s.id, label: s.name }))]} /></div>
               </div>
               <div className="field"><label className="flabel" htmlFor="nb-tags">Tags (comma-separated)</label><input id="nb-tags" value={draft.tags} onChange={(e) => setDraft({ ...draft, tags: e.target.value })} placeholder="weekly, review" /></div>
-              <div className="field"><label className="flabel" htmlFor="nb-body">Body (plain text / light markdown)</label><textarea id="nb-body" rows={12} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} /></div>
+              <div className="field">
+                <label className="flabel">Body — text, formatting & pasted screenshots</label>
+                <RichEditor
+                  key={active.id}
+                  value={draft.body}
+                  onChange={(html) => setDraft({ ...draft, body: html })}
+                  placeholder="Write your note — press Ctrl+V / ⌘V to paste a screenshot (chart, order flow, …)…"
+                  label="Note body"
+                />
+              </div>
               <div className="hrow mt8" style={{ flexWrap: 'wrap' }}>
                 <button className="btn primary" onClick={save}><Icon name="check" size={14} /> Save note</button>
                 <button className="btn danger" onClick={remove}><Icon name="trash" size={14} /> Delete</button>
@@ -260,8 +273,8 @@ export function Notebook() {
               </div>
               <hr className="hr" />
               <div className="stat-label">Preview</div>
-              <div className="md-body mt8" style={{ background: 'var(--panel2)', border: '1px solid var(--border)', borderRadius: 12, padding: 14, minHeight: 120 }}>{draft.body || 'Nothing to preview yet.'}</div>
-              <p className="tiny muted mt8">Rich-text + image attachments in a production build need a sanitising editor and object storage with upload validation (type/size quotas). In this demo, attachments live on individual trades.</p>
+              <div className="note-preview mt8"><NoteHtml html={draft.body} /></div>
+              <p className="tiny muted mt8">Screenshots you paste are JPEG-compressed and stored in this browser alongside the note (demo local storage). Export JSON from Settings → Data to keep them; a production build needs object storage with size/type quotas.</p>
             </section>
           ) : (
             <div className="card"><EmptyState icon="book" title="Select or create a note" text="Notes can link to a specific trade or strategy so the context is never lost." action={<button className="btn primary" onClick={() => newNote()}>New note</button>} /></div>

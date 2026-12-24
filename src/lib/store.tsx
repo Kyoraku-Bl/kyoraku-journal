@@ -30,7 +30,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const first = useRef(true);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
-    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* quota */ }
+    try {
+      localStorage.setItem(KEY, JSON.stringify(state));
+    } catch {
+      // Quota hit (usually too many pasted screenshots) — warn the shell so the user knows.
+      try { window.dispatchEvent(new CustomEvent('kj-storage-error')); } catch { /* noop */ }
+    }
   }, [state]);
 
   // Initial persist so a refresh keeps the same seed ids.
