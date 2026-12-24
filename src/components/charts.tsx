@@ -4,7 +4,7 @@ import type { Candle } from '../lib/calc';
 /* ---------- generic line/area chart with hover ---------- */
 export interface LinePoint { label: string; value: number }
 
-export function AreaChart({ points, height = 210, format = (v: number) => String(Math.round(v)), color = '#2dd4bf' }:
+export function AreaChart({ points, height = 210, format = (v: number) => String(Math.round(v)), color = '#6156d8' }:
   { points: LinePoint[]; height?: number; format?: (v: number) => string; color?: string }) {
   const [hover, setHover] = useState<number | null>(null);
   const W = 720;
@@ -96,7 +96,7 @@ export function BarChart({ data, height = 190, format = (v: number) => String(Ma
                 onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} role="img" aria-label={`${d.label}: ${format(d.value)}`}>
                 <div style={{
                   height: h, marginTop: up ? mid - 26 : 0,
-                  background: up ? 'linear-gradient(180deg,#2dd4bf,#0d9488)' : 'linear-gradient(180deg,#fb7185,#e11d48)',
+                  background: up ? 'linear-gradient(180deg,#12b76a,#059669)' : 'linear-gradient(180deg,#f04438,#e11d48)',
                   borderRadius: '4px 4px 0 0', opacity: hover === null || hover === i ? 1 : 0.45, transition: 'opacity .15s',
                 }} />
               </div>
@@ -144,7 +144,7 @@ export function CandleChart({ candles, visibleTo, markers = [], onClickCandle, h
   const x = (i: number) => pad.l + i * step + step / 2;
   const tickVals = [0, 0.25, 0.5, 0.75, 1].map((f) => lo + range * f);
   const markerColor: Record<Marker['type'], string> = {
-    'entry-long': '#34d399', 'entry-short': '#fb7185', exit: '#fbbf24', stop: '#fb7185', target: '#2dd4bf',
+    'entry-long': '#12b76a', 'entry-short': '#f04438', exit: '#f79009', stop: '#f04438', target: '#6156d8',
   };
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Candlestick chart"

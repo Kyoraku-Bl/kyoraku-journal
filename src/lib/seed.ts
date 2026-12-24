@@ -50,7 +50,7 @@ export function seedState(): AppState {
     exitRules: 'Take partials at 1R and 2R. Move stop to breakeven after 1R. Exit fully at target or thesis invalidation.',
     riskRules: 'Max 0.5% definitions-style risk per trade in this sample. Daily stop after two full-risk losses.',
     checklist: ['Pre-market levels marked', 'Invalidation price defined', 'Position size calculated', 'No earnings surprise risk ignored'],
-    color: ['#2dd4bf', '#a3e635', '#38bdf8', '#fbbf24'][i],
+    color: ['#6156d8', '#84cc16', '#38bdf8', '#f79009'][i],
   }));
 
   const trades: Trade[] = [];

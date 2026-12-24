@@ -181,7 +181,7 @@ export function Analytics() {
       {tab === 'overview' && (
         <div className="stack">
           <div className="two-col">
-            <section className="card"><h3>Cumulative P&L curve</h3><div className="sub">Running net P&L over the filtered range.</div><div className="mt8"><AreaChart points={cumPoints} format={(v) => moneySigned(v)} color={m.net >= 0 ? '#2dd4bf' : '#fb7185'} /></div></section>
+            <section className="card"><h3>Cumulative P&L curve</h3><div className="sub">Running net P&L over the filtered range.</div><div className="mt8"><AreaChart points={cumPoints} format={(v) => moneySigned(v)} color={m.net >= 0 ? '#6156d8' : '#f04438'} /></div></section>
             <section className="card">
               <h3>Win vs loss</h3><div className="sub">Distribution of outcomes in this view.</div>
               <div className="hrow mt14" style={{ justifyContent: 'center', gap: 20, flexWrap: 'wrap' }}>

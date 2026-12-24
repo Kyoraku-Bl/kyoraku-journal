@@ -5,6 +5,12 @@ import { useStore, money, moneySigned, int, dateFmt, timeFmt, download, toCsv } 
 import { useNav } from '../lib/nav';
 import { computeMetrics, consistencyScore, dailyPnl, netPnl, rMultiple, demoCandles, groupMetrics, seededRandom } from '../lib/calc';
 import { uid, DEMO_START_PRICES } from '../lib/seed';
+import {
+  type EconEvent, type EconCache, type EconStatus, type Importance,
+  IMP_LABEL, parseCalendarText, mergeEvents, loadEconCache, saveEconCache, clearEconCache,
+  fetchForexFactory, fetchTradingView, fetchCustomFeed, sampleEvents, countdown, eventDate,
+} from '../lib/econ';
+import { stripHtml, looksLikeHtml, escapeHtml } from '../lib/noteHtml';
 import type { Account, Direction, SimTrade } from '../lib/types';
 
 /* ================= REPLAY ================= */
@@ -48,7 +54,14 @@ export function Replay() {
     patch((s) => {
       const existing = s.journalDays.find((j) => j.date === day);
       const entry = existing ?? { date: day, preMarketPlan: '', postSessionReview: '', lessons: '', tomorrowFocus: '' };
-      const updated = { ...entry, postSessionReview: [entry.postSessionReview, `[Replay ${trade.symbol}] ${note.trim()}`].filter(Boolean).join('\n') };
+      const addition = `[Replay ${trade.symbol}] ${note.trim()}`;
+      const prev = entry.postSessionReview;
+      const joined = !prev
+        ? addition
+        : looksLikeHtml(prev)
+          ? `${prev}<br>${escapeHtml(addition).replace(/\r?\n/g, '<br>')}`
+          : `${prev}\n${addition}`;
+      const updated = { ...entry, postSessionReview: joined };
       return { ...s, journalDays: [updated, ...s.journalDays.filter((j) => j.date !== day)] };
     });
     setNote('');
@@ -697,52 +710,374 @@ export function AiCoach() {
 }
 
 /* ================= ECONOMIC CALENDAR ================= */
-interface EconEvent { date: string; time: string; event: string; currency: string; importance: 1 | 2 | 3; actual?: string; forecast?: string; previous?: string }
-const DEMO_EVENTS: EconEvent[] = [
-  { date: '2026-12-22', time: '13:30', event: 'US Core PCE Price Index (MoM)', currency: 'USD', importance: 3, previous: '0.3%' },
-  { date: '2026-12-22', time: '13:30', event: 'US Durable Goods Orders', currency: 'USD', importance: 2, previous: '-0.6%' },
-  { date: '2026-12-23', time: '10:00', event: 'UK GDP (QoQ, final)', currency: 'GBP', importance: 2, previous: '0.1%' },
-  { date: '2026-12-24', time: '07:00', event: 'EU Consumer Confidence', currency: 'EUR', importance: 1, previous: '-19' },
-  { date: '2026-12-26', time: '00:30', event: 'Japan CPI (YoY)', currency: 'JPY', importance: 2, previous: '2.9%' },
-  { date: '2026-12-29', time: '15:00', event: 'US Pending Home Sales', currency: 'USD', importance: 1, previous: '1.9%' },
-  { date: '2026-12-30', time: '19:00', event: 'FOMC Meeting Minutes', currency: 'USD', importance: 3, previous: '—' },
-  { date: '2027-01-02', time: '09:45', event: 'US Manufacturing PMI (final)', currency: 'USD', importance: 2, previous: '48.2' },
-];
+
+const emptyCache = (): EconCache => ({ savedAt: 0, live: [], pasted: [], status: [] });
+
+function ImpactDots({ level }: { level: Importance }) {
+  if (level === 0) return <span className="tiny muted" title="Holiday / non-economic">Holiday</span>;
+  return (
+    <span className="imp-dots" role="img" aria-label={`Impact: ${IMP_LABEL[level]}`} title={`${IMP_LABEL[level]} impact`}>
+      {[1, 2, 3].map((i) => (
+        <i key={i} className={i <= level ? (level === 3 ? 'hi' : level === 2 ? 'md' : 'lo') : ''} />
+      ))}
+    </span>
+  );
+}
+
+const shortErr = (reason: unknown): string => {
+  const msg = reason instanceof Error ? reason.message : String(reason ?? 'unknown error');
+  if (/Failed to fetch|NetworkError|load failed/i.test(msg)) return 'blocked — CORS or offline (use paste import)';
+  if (/429|rate/i.test(msg)) return 'rate-limited (HTTP 429) — retry later';
+  if (/404/i.test(msg)) return 'feed not found (404)';
+  return msg.slice(0, 60);
+};
 
 export function EconCalendar() {
-  const [q, setQ] = useState('');
+  const [toast, toastEl] = useToast();
+  const [tab, setTab] = useState<'calendar' | 'sources'>('calendar');
+  const [cache, setCache] = useState<EconCache>(() => loadEconCache() ?? emptyCache());
+  const [loading, setLoading] = useState(false);
+  const [range, setRange] = useState<'today' | '7d' | '30d' | 'all'>('7d');
   const [imp, setImp] = useState('all');
   const [curF, setCurF] = useState('all');
-  const rows = DEMO_EVENTS.filter((e) => (!q || e.event.toLowerCase().includes(q.toLowerCase())) && (imp === 'all' || e.importance === Number(imp)) && (curF === 'all' || e.currency === curF));
-  const impLabel: Record<number, string> = { 1: 'Low', 2: 'Medium', 3: 'High' };
+  const [q, setQ] = useState('');
+  const [pasteText, setPasteText] = useState('');
+  const [customUrl, setCustomUrl] = useState(() => loadEconCache()?.customUrl ?? '');
+  const [now, setNow] = useState(() => Date.now());
+
+  // countdown tick
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  const persist = (next: EconCache) => { setCache(next); saveEconCache(next); };
+
+  const refresh = async (manual: boolean, c: EconCache = cache) => {
+    const thirtyMin = 30 * 60 * 1000;
+    if (!manual && c.live.length > 0 && Date.now() - c.savedAt < thirtyMin) return;
+    setLoading(true);
+    try {
+      const tasks: Promise<{ name: string; ok: boolean; events: EconEvent[]; via?: string; error?: string }>[] = [
+        fetchForexFactory().then((r) => ({ name: 'Forex Factory', ok: true, events: r.events, via: r.via }))
+          .catch((err) => ({ name: 'Forex Factory', ok: false, events: [], error: shortErr(err) })),
+        fetchTradingView().then((r) => ({ name: 'TradingView', ok: true, events: r.events, via: r.via }))
+          .catch((err) => ({ name: 'TradingView', ok: false, events: [], error: shortErr(err) })),
+      ];
+      if (c.customUrl) {
+        tasks.push(
+          fetchCustomFeed(c.customUrl, 'Custom feed').then((r) => ({ name: 'Custom feed', ok: true, events: r.events, via: r.via }))
+            .catch((err) => ({ name: 'Custom feed', ok: false, events: [], error: shortErr(err) })),
+        );
+      }
+      const results = await Promise.all(tasks);
+      const status: EconStatus[] = results.map((r) => ({
+        name: r.name, ok: r.ok, at: Date.now(), via: r.via, count: r.events.length, error: r.error,
+      }));
+      const fetched = results.filter((r) => r.ok).flatMap((r) => r.events);
+      const anyOk = results.some((r) => r.ok);
+      const next: EconCache = {
+        ...c,
+        live: anyOk ? mergeEvents(c.live, fetched) : c.live,
+        status,
+        savedAt: anyOk ? Date.now() : c.savedAt,
+      };
+      persist(next);
+      if (anyOk) {
+        const via = results.filter((r) => r.ok).map((r) => `${r.name} (${r.via})`).join(', ');
+        toast(`Calendar updated — ${fetched.length} event(s) from ${via}.`);
+      } else {
+        toast('Live feeds unreachable — check the Sources tab; paste import still works.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // First mount: use the cache immediately, refresh if stale.
+  const didMount = useRef(false);
+  useEffect(() => {
+    if (didMount.current) return;
+    didMount.current = true;
+    void refresh(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const usingSample = cache.live.length === 0 && cache.pasted.length === 0;
+  const events = useMemo(
+    () => (usingSample ? sampleEvents() : mergeEvents(cache.live, cache.pasted)),
+    [usingSample, cache.live, cache.pasted],
+  );
+
+  // ── filters ── (local calendar days — events are stored as browser-local dates)
+  const localYmd = (ms: number) => {
+    const d = new Date(ms);
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  };
+  const todayStr = localYmd(now);
+  const endStr = localYmd(now + (range === '7d' ? 7 : range === '30d' ? 30 : 0) * 86400000);
+  const currencies = useMemo(() => [...new Set(events.map((e) => e.currency).filter(Boolean))].sort(), [events]);
+  const filtered = events.filter((e) => {
+    if (range === 'today' && e.date !== todayStr) return false;
+    if (range !== 'today' && range !== 'all' && (e.date < todayStr || e.date > endStr)) return false;
+    if (imp === '3' && e.importance !== 3) return false;
+    if (imp === '2' && e.importance < 2) return false;
+    if (curF !== 'all' && e.currency !== curF) return false;
+    if (q && !e.title.toLowerCase().includes(q.toLowerCase())) return false;
+    return true;
+  });
+
+  const groups = useMemo(() => {
+    const m = new Map<string, EconEvent[]>();
+    for (const e of filtered) {
+      const list = m.get(e.date) ?? [];
+      list.push(e);
+      m.set(e.date, list);
+    }
+    return [...m.entries()];
+  }, [filtered]);
+
+  // next upcoming event (with a clock time)
+  const next = useMemo(() => {
+    const t = Date.now();
+    return events.find((e) => e.time && eventDate(e).getTime() > t) ?? null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [events, Math.floor(now / 1000)]);
+
+  const importPaste = () => {
+    const parsed = parseCalendarText(pasteText, 'Paste import');
+    if (!parsed.length) { toast('Nothing recognisable found — copy the whole event table (with headers if shown) and try again.'); return; }
+    persist({ ...cache, pasted: mergeEvents(cache.pasted, parsed) });
+    setPasteText('');
+    setTab('calendar');
+    toast(`Imported ${parsed.length} event(s) from your paste — merged with existing rows.`);
+  };
+
+  const importCsvFile = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const parsed = parseCalendarText(String(reader.result ?? ''), 'CSV import');
+      if (!parsed.length) { toast('No events found in that file — expected CSV/TSV with Date, Time, Currency, Event columns.'); return; }
+      persist({ ...cache, pasted: mergeEvents(cache.pasted, parsed) });
+      toast(`Imported ${parsed.length} event(s) from ${file.name}.`);
+    };
+    reader.readAsText(file);
+  };
+
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const lastOk = cache.status.find((s) => s.ok);
+
   return (
     <div>
-      <h2 className="page-title">Economic calendar</h2>
-      <p className="page-sub">Macro releases that can move your markets — plan around them, don’t trade blind into them.</p>
-      <div className="notice amber mt14" role="note"><Icon name="info" size={16} /><span><b>Demo data — not a live feed.</b> No licensed economic-data source is configured in this build, so these rows are clearly labelled samples with “previous” values only. A production version must connect a licensed provider; live events are never fabricated here.</span></div>
-      <div className="toolbar mt14">
-        <div className="field grow"><label className="flabel" htmlFor="ec-q">Search events</label><input id="ec-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search event name…" /></div>
-        <div className="field"><label className="flabel" htmlFor="ec-imp">Importance</label>
-          <ModernSelect id="ec-imp" ariaLabel="Importance" value={imp} onChange={setImp} options={[{ value: 'all', label: 'All levels' }, { value: '3', label: 'High only' }, { value: '2', label: 'Medium+' }, { value: '1', label: 'Low' }]} /></div>
-        <div className="field"><label className="flabel" htmlFor="ec-cur">Currency</label>
-          <ModernSelect id="ec-cur" ariaLabel="Currency" value={curF} onChange={setCurF} options={[{ value: 'all', label: 'All' }, ...[...new Set(DEMO_EVENTS.map((e) => e.currency))].map((c) => ({ value: c, label: c }))]} /></div>
-        <span className="pill amber" style={{ marginBottom: 2 }}>DEMO DATA</span>
+      {toastEl}
+      <div className="hrow between" style={{ flexWrap: 'wrap', gap: 10 }}>
+        <div>
+          <h2 className="page-title" style={{ margin: 0 }}>Economic calendar</h2>
+          <p className="page-sub" style={{ margin: '3px 0 0' }}>
+            Real macro news — Forex Factory & TradingView fetched live, plus copy/paste import from Myfxbook, Investing.com and any other calendar. Times shown in your timezone ({tz}).
+          </p>
+        </div>
+        <div className="hrow">
+          {cache.savedAt > 0 && <span className="tiny muted">Updated {new Date(cache.savedAt).toLocaleTimeString()}</span>}
+          <button className="btn" onClick={() => void refresh(true)} disabled={loading} aria-label="Refresh live feeds">
+            {loading ? <span className="spinner" style={{ width: 14, height: 14 }} /> : <Icon name="refresh" size={14} />} Refresh
+          </button>
+        </div>
       </div>
-      <div className="table-wrap">
-        <table aria-label="Economic calendar (demo data)"><thead><tr><th>Date</th><th>Event</th><th>Currency</th><th>Importance</th><th className="num">Actual</th><th className="num">Forecast</th><th className="num">Previous</th></tr></thead>
-          <tbody>{rows.map((e, i) => (
-            <tr key={i}>
-              <td className="small">{e.date}<br /><span className="tiny muted">{e.time}</span></td>
-              <td style={{ fontWeight: 650 }}>{e.event}</td>
-              <td><span className="pill">{e.currency}</span></td>
-              <td><span className={`pill ${e.importance === 3 ? 'red' : e.importance === 2 ? 'amber' : ''}`}>{impLabel[e.importance]}</span></td>
-              <td className="num mono muted">{e.actual ?? '—'}</td><td className="num mono muted">{e.forecast ?? '—'}</td><td className="num mono">{e.previous ?? '—'}</td>
-            </tr>
-          ))}{!rows.length && <tr><td colSpan={7} className="muted">No demo events match these filters.</td></tr>}</tbody></table>
+
+      {/* source status strip */}
+      <div className="hrow" style={{ gap: 8, flexWrap: 'wrap', margin: '12px 0 0' }}>
+        {cache.status.map((s) => (
+          <span key={s.name} className={`src-chip ${s.ok ? 'ok' : 'err'}`} title={s.ok ? `Fetched via ${s.via ?? 'direct'} · ${s.count ?? 0} events` : s.error}>
+            <i /> {s.name} — {s.ok ? `live · ${s.count ?? 0} events` : s.error}
+          </span>
+        ))}
+        {usingSample && <span className="pill amber">SAMPLE DATA — no live feed yet</span>}
+        {!usingSample && cache.pasted.length > 0 && <span className="pill teal">{cache.pasted.length} pasted</span>}
+        {!usingSample && cache.live.length > 0 && <span className="pill green">{cache.live.length} live</span>}
       </div>
-      <p className="tiny muted mt8">“Actual / Forecast” stay blank until a real feed is connected — blanks are honest; invented numbers would not be.</p>
+
+      {/* next upcoming event */}
+      {next && (
+        <section className="card nextup anim-in" aria-label="Next upcoming event">
+          <div className="hrow between" style={{ flexWrap: 'wrap', gap: 10 }}>
+            <div className="hrow" style={{ gap: 14 }}>
+              <div style={{ textAlign: 'center', minWidth: 74 }}>
+                <div className="tiny muted" style={{ textTransform: 'uppercase', letterSpacing: '.08em', fontWeight: 700 }}>Next up</div>
+                <div className="mono" style={{ fontSize: 20, fontWeight: 800 }}>{next.time}</div>
+                <div className="tiny muted">{next.date}</div>
+              </div>
+              <div style={{ borderLeft: '1px solid var(--border)', paddingLeft: 14 }}>
+                <div className="hrow" style={{ gap: 8 }}>
+                  <span className="pill">{next.currency || '—'}</span>
+                  <ImpactDots level={next.importance} />
+                  <span className="tiny muted">{next.source}</span>
+                </div>
+                <div style={{ fontWeight: 750, fontSize: 15, marginTop: 3 }}>{next.title}</div>
+                {(next.forecast || next.previous) && (
+                  <div className="tiny muted mono">Forecast {next.forecast ?? '—'} · Previous {next.previous ?? '—'}</div>
+                )}
+              </div>
+            </div>
+            <div style={{ textAlign: 'right' }}>
+              <div className="stat-value" style={{ color: next.importance === 3 ? 'var(--red)' : 'var(--teal)' }}>{countdown(eventDate(next).getTime() - now)}</div>
+              <div className="tiny muted">until release · {new Date(next.date).toLocaleDateString(undefined, { weekday: 'long' })}</div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      <div className="tabs mt14" role="tablist" aria-label="Economic calendar sections">
+        <button role="tab" aria-selected={tab === 'calendar'} className={`tab${tab === 'calendar' ? ' active' : ''}`} onClick={() => setTab('calendar')}>Calendar</button>
+        <button role="tab" aria-selected={tab === 'sources'} className={`tab${tab === 'sources' ? ' active' : ''}`} onClick={() => setTab('sources')}>
+          Sources &amp; import{cache.pasted.length > 0 ? ` (${cache.pasted.length})` : ''}
+        </button>
+      </div>
+
+      {tab === 'calendar' && (
+        <>
+          <div className="toolbar">
+            <div className="field"><span className="flabel">Range</span>
+              <div className="seg" role="group" aria-label="Date range">
+                {([['today', 'Today'], ['7d', 'Next 7 days'], ['30d', 'Next 30 days'], ['all', 'All']] as const).map(([k, l]) => (
+                  <button key={k} className={range === k ? 'active' : ''} aria-pressed={range === k} onClick={() => setRange(k)}>{l}</button>
+                ))}
+              </div>
+            </div>
+            <div className="field"><label className="flabel" htmlFor="ec-imp">Impact</label>
+              <ModernSelect id="ec-imp" ariaLabel="Impact" value={imp} onChange={setImp}
+                options={[{ value: 'all', label: 'All levels' }, { value: '3', label: 'High only' }, { value: '2', label: 'Medium+' }]} /></div>
+            <div className="field"><label className="flabel" htmlFor="ec-cur">Currency</label>
+              <ModernSelect id="ec-cur" ariaLabel="Currency" value={curF} onChange={setCurF}
+                options={[{ value: 'all', label: 'All currencies' }, ...currencies.map((c) => ({ value: c, label: c }))]} /></div>
+            <div className="field grow"><label className="flabel" htmlFor="ec-q">Search</label>
+              <input id="ec-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search event name…" /></div>
+          </div>
+
+          {groups.length === 0 ? (
+            <div className="card"><EmptyState icon="globe" title="No events match these filters"
+              text="Widen the range or impact filter — or load real data from the Sources & import tab (live feeds, paste from Forex Factory / Myfxbook / Investing.com, CSV)."
+              action={<button className="btn primary" onClick={() => setTab('sources')}><Icon name="upload" size={15} /> Load real events</button>} /></div>
+          ) : (
+            <div className="table-wrap">
+              <table aria-label="Economic calendar">
+                <thead><tr>
+                  <th>Time</th><th>Currency</th><th>Event</th><th>Impact</th>
+                  <th className="num">Actual</th><th className="num">Forecast</th><th className="num">Previous</th>
+                </tr></thead>
+                <tbody>
+                  {groups.map(([date, rows]) => (
+                    <React.Fragment key={date}>
+                      <tr><td colSpan={7} className="econ-day">
+                        {new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
+                        {date === todayStr && <span className="pill teal" style={{ marginLeft: 8 }}>TODAY</span>}
+                        <span className="tiny muted" style={{ marginLeft: 8 }}>{rows.length} event{rows.length === 1 ? '' : 's'}</span>
+                      </td></tr>
+                      {rows.map((e) => (
+                        <tr key={e.key} title={e.source}>
+                          <td className="mono small">{e.time || '—'}</td>
+                          <td><span className="pill">{e.currency || '—'}</span></td>
+                          <td style={{ fontWeight: 650 }}>
+                            {e.title}
+                            {e.url && <a href={e.url} target="_blank" rel="noopener noreferrer" className="tiny" style={{ marginLeft: 6 }}>↗</a>}
+                            <span className="tiny muted" style={{ display: 'block', fontWeight: 400 }}>{e.source}{e.country ? ` · ${e.country}` : ''}</span>
+                          </td>
+                          <td><ImpactDots level={e.importance} /></td>
+                          <td className="num mono" style={{ fontWeight: e.actual ? 700 : 400 }}>{e.actual || '—'}</td>
+                          <td className="num mono muted">{e.forecast || '—'}</td>
+                          <td className="num mono muted">{e.previous || '—'}</td>
+                        </tr>
+                      ))}
+                    </React.Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="tiny muted mt8">
+            Blanks are honest — a value only appears when the source provided it (Forex Factory’s weekly feed carries forecast/previous but no actuals; released actuals come from TradingView or a paste after the release). Nothing is invented.
+          </p>
+        </>
+      )}
+
+      {tab === 'sources' && (
+        <div className="stack">
+          <section className="card">
+            <div className="hrow between"><div><h3>Live feeds</h3><div className="sub">Fetched straight from this browser; refresh at most every 30 minutes (feeds rate-limit aggressive polling).</div></div>
+              <button className="btn sm primary" onClick={() => void refresh(true)} disabled={loading}>{loading ? <span className="spinner" style={{ width: 13, height: 13 }} /> : <Icon name="refresh" size={13} />} Refresh now</button></div>
+            <div className="stack mt8" style={{ gap: 10 }}>
+              <div className="hrow between" style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+                <div><b className="small">Forex Factory — weekly JSON feed</b><div className="tiny muted">Real events for the current week from nfs.faireconomy.media (forecast/previous). Fetched direct, then via a public CORS relay if the browser blocks it.</div></div>
+                {statusChip(cache.status.find((s) => s.name === 'Forex Factory'))}
+              </div>
+              <div className="hrow between" style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+                <div><b className="small">TradingView — economic calendar</b><div className="tiny muted">Seven days ahead with importance codes and released actuals (the endpoint their own widget uses).</div></div>
+                {statusChip(cache.status.find((s) => s.name === 'TradingView'))}
+              </div>
+            </div>
+            <div className="notice mt14"><Icon name="info" size={15} /><span><b>Why relays?</b> Forex Factory and TradingView don’t send CORS headers, so a plain browser fetch is blocked. The app retries through public CORS relays (allorigins / corsproxy) for these <i>public calendar files only</i> — no personal data ever goes through them. If a relay is down, use paste import below.</span></div>
+          </section>
+
+          <section className="card">
+            <h3>Copy &amp; paste from any calendar site</h3>
+            <div className="sub">Works with <b>forexfactory.com/calendar</b>, <b>myfxbook.com/economic-calendar</b>, <b>investing.com/economic-calendar</b> and most others: select the event table on the site, copy it (Ctrl/Cmd+C), paste it here (Ctrl/Cmd+V), then import. Header names and Forex Factory’s class-based cells are both recognised; day separators carry the date down their rows.</div>
+            <textarea
+              aria-label="Paste calendar rows from Forex Factory, Myfxbook or Investing.com"
+              rows={7} value={pasteText} onChange={(e) => setPasteText(e.target.value)}
+              placeholder={'Paste the copied table here — e.g.\nDate        Time   Currency  Impact  Event                    Actual  Forecast  Previous\nDec 24, 2026 13:30  USD       High    Non-Farm Payrolls         227K    200K      212K'}
+              style={{ marginTop: 10, fontFamily: 'var(--mono)', fontSize: 12.5 }}
+            />
+            <div className="hrow mt8" style={{ flexWrap: 'wrap' }}>
+              <button className="btn primary" disabled={!pasteText.trim()} onClick={importPaste}><Icon name="check" size={14} /> Parse &amp; import</button>
+              <label className="btn" style={{ cursor: 'pointer' }}>
+                <Icon name="upload" size={14} /> Import CSV file
+                <input type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" hidden
+                  onChange={(e) => { const f = e.target.files?.[0]; if (f) importCsvFile(f); e.target.value = ''; }} />
+              </label>
+              {cache.pasted.length > 0 && (
+                <button className="btn danger" onClick={() => { persist({ ...cache, pasted: [] }); toast('Pasted events cleared.'); }}>
+                  <Icon name="trash" size={14} /> Clear pasted ({cache.pasted.length})
+                </button>
+              )}
+            </div>
+          </section>
+
+          <section className="card">
+            <h3>Custom JSON feed</h3>
+            <div className="sub">Any URL that returns a JSON array of events (or an object with <code>result</code>/<code>events</code>/<code>data</code>/<code>items</code>) — your own CORS-enabled proxy, a self-hosted scraper output, an API endpoint. Field names like date/time/title/event/currency/impact/importance/actual/forecast/previous are auto-detected.</div>
+            <div className="hrow mt8">
+              <input aria-label="Custom JSON feed URL" placeholder="https://your-proxy.example/calendar.json" value={customUrl}
+                onChange={(e) => setCustomUrl(e.target.value)} style={{ flex: 1 }} />
+              <button className="btn primary" disabled={!/^https?:\/\//.test(customUrl)} onClick={() => { const next = { ...cache, customUrl: customUrl.trim() }; persist(next); void refresh(true, next); }}>Save &amp; fetch</button>
+              {cache.customUrl && <button className="btn ghost" onClick={() => { const url = cache.customUrl; persist({ ...cache, customUrl: undefined }); setCustomUrl(''); toast(`Custom feed ${url} removed.`); }}>Remove</button>}
+            </div>
+            <p className="tiny muted mt8">Never paste secret API keys into a URL stored in the browser — proxy through your own backend and keep keys server-side.</p>
+          </section>
+
+          <section className="card">
+            <h3>Stored data</h3>
+            <div className="detail-grid mt8" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
+              <div className="kv"><div className="k">Live events</div><div className="v">{cache.live.length}</div></div>
+              <div className="kv"><div className="k">Pasted / CSV</div><div className="v">{cache.pasted.length}</div></div>
+              <div className="kv"><div className="k">Last refresh</div><div className="v small">{cache.savedAt ? new Date(cache.savedAt).toLocaleString() : 'never'}</div></div>
+            </div>
+            <button className="btn sm mt8" onClick={() => { clearEconCache(); setCache(emptyCache()); setCustomUrl(''); toast('Calendar cache cleared — sample rows shown until a feed is loaded again.'); }}>
+              <Icon name="trash" size={13} /> Clear calendar cache
+            </button>
+          </section>
+
+          <div className="notice amber"><Icon name="info" size={15} /><span><b>Sources &amp; honesty:</b> Forex Factory and TradingView data is fetched live from their public endpoints (via relay when CORS blocks a direct call); pasted rows come from whatever you copied. When nothing is loaded the calendar shows clearly labelled <b>sample</b> rows. Always verify high-impact releases with the source site — this is not investment advice.</span></div>
+        </div>
+      )}
     </div>
   );
+}
+
+function statusChip(s?: EconStatus) {
+  if (!s) return <span className="pill">NOT FETCHED</span>;
+  if (s.ok) return <span className="pill green" title={`via ${s.via ?? 'direct'} · ${new Date(s.at).toLocaleTimeString()}`}>LIVE · {s.count ?? 0}</span>;
+  return <span className="pill red" title={s.error}>FAILED</span>;
 }
 
 /* ================= SETTINGS ================= */
@@ -946,7 +1281,7 @@ export function Settings() {
             <div className="hrow mt14" style={{ flexWrap: 'wrap' }}>
               <button className="btn" onClick={() => { download('kyoraku-journal-workspace.json', exportJson(), 'application/json'); toast('Full workspace exported as JSON.'); }}><Icon name="download" size={14} /> Export JSON (full workspace)</button>
               <button className="btn" onClick={exportTradesCsv}><Icon name="download" size={14} /> Export trades CSV</button>
-              <button className="btn" onClick={() => { const day = new Date().toISOString().slice(0, 10); download(`kyoraku-journal-journal-${day}.csv`, toCsv(state.journalDays.map((j) => ({ date: j.date, preMarketPlan: j.preMarketPlan, postSessionReview: j.postSessionReview, lessons: j.lessons, tomorrowFocus: j.tomorrowFocus, mood: j.mood ?? '' }))), 'text/csv'); toast('Day journals exported to CSV.'); }}><Icon name="download" size={14} /> Export journals CSV</button>
+              <button className="btn" onClick={() => { const day = new Date().toISOString().slice(0, 10); download(`kyoraku-journal-journal-${day}.csv`, toCsv(state.journalDays.map((j) => ({ date: j.date, preMarketPlan: stripHtml(j.preMarketPlan), postSessionReview: stripHtml(j.postSessionReview), lessons: stripHtml(j.lessons), tomorrowFocus: stripHtml(j.tomorrowFocus), mood: j.mood ?? '' }))), 'text/csv'); toast('Day journals exported to CSV.'); }}><Icon name="download" size={14} /> Export journals CSV</button>
             </div>
             <hr className="hr" />
             <dl className="detail-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>

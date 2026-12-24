@@ -5,6 +5,8 @@ import { FilterBar, useFilters, applyFilters } from '../components/filters';
 import { useStore, money, moneySigned, int, dateFmt } from '../lib/store';
 import { useNav } from '../lib/nav';
 import { computeMetrics, dailyPnl, consistencyScore, netPnl, streaks } from '../lib/calc';
+import { excerpt, looksLikeHtml, escapeHtml, sanitizeHtml } from '../lib/noteHtml';
+import { RichEditor } from '../components/editor';
 
 /* ================= DASHBOARD ================= */
 export function Dashboard() {
@@ -44,14 +46,21 @@ export function Dashboard() {
   };
 
   const monthName = new Date().toLocaleString('en-GB', { month: 'long' });
+  const hour = new Date().getHours();
+  const greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const firstName = (state.settings.displayName || state.user?.name || '').trim().split(/\s+/)[0];
+  const lastImport = state.importBatches[0];
 
   return (
     <div>
       {toastEl}
       <div className="hrow between" style={{ flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
         <div>
-          <h2 className="page-title" style={{ margin: 0 }}>Overview</h2>
-          <p className="page-sub" style={{ margin: '3px 0 0' }}>{int(m.count)} trades in view · {f.from} → {f.to} · Sample demo data</p>
+          <h2 className="page-title" style={{ margin: 0 }}>{greet}{firstName ? `, ${firstName}` : ''}!</h2>
+          <p className="page-sub" style={{ margin: '3px 0 0' }}>
+            {int(m.count)} trades in view · {f.from} → {f.to} · Sample demo data
+            {lastImport ? ` · Last import was made: ${dateFmt(lastImport.at)} ${new Date(lastImport.at).toLocaleTimeString()}` : ''}
+          </p>
         </div>
         <div className="hrow" style={{ flexWrap: 'wrap' }}>
           <div className="seg" role="group" aria-label="Metric display mode">
@@ -60,8 +69,8 @@ export function Dashboard() {
                 onClick={() => patch((s) => ({ ...s, settings: { ...s.settings, metricMode: k } }))}>{label}</button>
             ))}
           </div>
-          <button className="btn sm" onClick={() => setShowWidgets((v) => !v)} aria-expanded={showWidgets}><Icon name="grid" size={14} /> Widgets</button>
-          <button className="btn sm primary" onClick={() => go({ name: 'trades', param: 'new' })}><Icon name="plus" size={14} /> Add trade</button>
+          <button className="btn sm" onClick={() => setShowWidgets((v) => !v)} aria-expanded={showWidgets}><Icon name="grid" size={14} /> Edit widgets</button>
+          <button className="btn sm primary" onClick={() => go({ name: 'trades', param: 'import' })}><Icon name="upload" size={14} /> Import trades</button>
         </div>
       </div>
 
@@ -110,7 +119,7 @@ export function Dashboard() {
             {widget('cumulative') && (
               <section className="card">
                 <h3>Cumulative P&L</h3><div className="sub">Running net P&L across the selected range — drawdowns are the dips.</div>
-                <div className="mt8"><AreaChart points={cumPoints} format={(v) => money(v, cur, hidden)} color={m.net >= 0 ? '#2dd4bf' : '#fb7185'} /></div>
+                <div className="mt8"><AreaChart points={cumPoints} format={(v) => money(v, cur, hidden)} color={m.net >= 0 ? '#6156d8' : '#f04438'} /></div>
               </section>
             )}
           </div>
@@ -213,7 +222,7 @@ export function Dashboard() {
                   <div className="stack mt8" style={{ gap: 8 }}>
                     {recentNotes.map((n) => (
                       <button key={n.id} className="hrow" style={{ textAlign: 'left', background: 'var(--panel2)', border: '1px solid var(--border)', borderRadius: 10, padding: '9px 11px', color: 'var(--text)', width: '100%' }} onClick={() => go({ name: 'notebook', param: n.id })}>
-                        <Icon name="note" size={15} /><span><b className="small">{n.title}</b><br /><span className="tiny muted">{dateFmt(n.updatedAt)} · {n.folder}</span></span>
+                        <Icon name="note" size={15} /><span><b className="small">{n.title}</b><br /><span className="tiny muted">{dateFmt(n.updatedAt)} · {n.folder}{excerpt(n.body, 42) ? ` · ${excerpt(n.body, 42)}` : ''}</span></span>
                       </button>
                     ))}
                     {!recentNotes.length && <p className="muted small">No notes yet. Your weekly recap will land here.</p>}
@@ -285,6 +294,14 @@ export function MiniCalendar({ onOpenDay }: { onOpenDay?: (date: string) => void
 }
 
 /* ================= CALENDAR + DAILY JOURNAL ================= */
+
+/** Append a template block to a journal body — as HTML when the body already is, as text otherwise. */
+const appendBody = (current: string, addition: string): string => {
+  if (!current) return addition;
+  if (looksLikeHtml(current)) return `${current}<br><br>${escapeHtml(addition).replace(/\r?\n/g, '<br>')}`;
+  return `${current}\n\n${addition}`;
+};
+
 export function CalendarPage() {
   const { state, patch } = useStore();
   const { go } = useNav();
@@ -300,10 +317,11 @@ export function CalendarPage() {
 
   const save = () => {
     if (!selected) return;
+    const clean = (v: string) => (looksLikeHtml(v) ? sanitizeHtml(v) : v);
     const next = {
       date: selected,
-      preMarketPlan: val('preMarketPlan'), postSessionReview: val('postSessionReview'),
-      lessons: val('lessons'), tomorrowFocus: val('tomorrowFocus'), mood: val('mood'),
+      preMarketPlan: clean(val('preMarketPlan')), postSessionReview: clean(val('postSessionReview')),
+      lessons: clean(val('lessons')), tomorrowFocus: clean(val('tomorrowFocus')), mood: val('mood'),
     };
     patch((s) => ({ ...s, journalDays: [...s.journalDays.filter((j) => j.date !== selected), next].sort((a, b) => b.date.localeCompare(a.date)) }));
     setDraft({});
@@ -350,7 +368,8 @@ export function CalendarPage() {
             <p className="sub">Insert a starter template into the open day’s fields below, then edit freely.</p>
             <div className="hrow mt8" style={{ flexWrap: 'wrap' }}>
               {Object.entries(templates).flatMap(([field, list]) => list.map((t) => (
-                <button key={t.label} className="btn sm" disabled={!selected} onClick={() => setDraft((d) => ({ ...d, [field]: val(field) ? `${val(field)}\n\n${t.body}` : t.body }))}>{t.label}</button>
+                <button key={t.label} className="btn sm" disabled={!selected}
+                  onClick={() => setDraft((d) => ({ ...d, [field]: appendBody(val(field), t.body) }))}>{t.label}</button>
               )))}
             </div>
             {!selected && <p className="tiny muted mt8">Select a day on the calendar first.</p>}
@@ -383,16 +402,29 @@ export function CalendarPage() {
             </div>
           )}
           <div className="grid g2">
-            <div className="field"><label className="flabel" htmlFor="j-plan">Pre-market plan</label><textarea id="j-plan" rows={4} value={val('preMarketPlan')} onChange={(e) => setDraft((d) => ({ ...d, preMarketPlan: e.target.value }))} placeholder="Levels, bias, A+ setups, max daily loss…" /></div>
-            <div className="field"><label className="flabel" htmlFor="j-review">Post-session review</label><textarea id="j-review" rows={4} value={val('postSessionReview')} onChange={(e) => setDraft((d) => ({ ...d, postSessionReview: e.target.value }))} placeholder="What happened vs the plan?" /></div>
-            <div className="field"><label className="flabel" htmlFor="j-lessons">Lessons learned</label><textarea id="j-lessons" rows={3} value={val('lessons')} onChange={(e) => setDraft((d) => ({ ...d, lessons: e.target.value }))} placeholder="One lesson, written plainly…" /></div>
-            <div className="field"><label className="flabel" htmlFor="j-focus">Tomorrow’s focus</label><textarea id="j-focus" rows={3} value={val('tomorrowFocus')} onChange={(e) => setDraft((d) => ({ ...d, tomorrowFocus: e.target.value }))} placeholder="Single focus for the next session…" /></div>
+            {([
+              ['preMarketPlan', 'Pre-market plan', 'Levels, bias, A+ setups, max daily loss… — paste a chart with Ctrl/⌘+V'],
+              ['postSessionReview', 'Post-session review', 'What happened vs the plan? Paste your charts here…'],
+              ['lessons', 'Lessons learned', 'One lesson, written plainly…'],
+              ['tomorrowFocus', 'Tomorrow’s focus', 'Single focus for the next session…'],
+            ] as const).map(([k, label, ph]) => (
+              <div className="field" key={k}>
+                <label className="flabel">{label}</label>
+                <RichEditor
+                  key={`${selected}-${k}`}
+                  value={val(k)}
+                  onChange={(html) => setDraft((d) => ({ ...d, [k]: html }))}
+                  placeholder={ph}
+                  minHeight={150}
+                  label={label}
+                />
+              </div>
+            ))}
           </div>
           <div className="field" style={{ maxWidth: 240 }}><label className="flabel" htmlFor="j-mood">Mood / state</label>
             <select id="j-mood" value={val('mood')} onChange={(e) => setDraft((d) => ({ ...d, mood: e.target.value }))}>
-              <option value="">Not logged</option>{['Calm', 'Focused', 'Tired', 'Anxious', 'Confident', 'Frustrated'].map((x) => <option key={x}>{x}</option>)}
-            </select></div>
-          <div className="notice"><Icon name="info" size={15} /><span><b>Screenshots:</b> attach chart images on the individual trade page (stored locally in demo mode — production needs object storage with size/type limits).</span></div>
+              <option value="">Not logged</option>{['Calm', 'Focused', 'Tired', 'Anxious', 'Confident', 'Frustrated'].map((x) => <option key={x}>{x}</option>)}</select></div>
+          <div className="notice"><Icon name="info" size={15} /><span><b>Screenshots:</b> paste chart images straight into the fields above (Ctrl/⌘+V or drag &amp; drop) — they are compressed and stored in this browser with the day’s journal. Trade-level screenshots still attach on the individual trade page.</span></div>
         </section>
       )}
       {!selected && <div className="notice mt14"><Icon name="cal" size={16} /><span>Select any day above to open its session journal — plan, trades and review in one place.</span></div>}

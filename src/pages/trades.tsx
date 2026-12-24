@@ -7,6 +7,7 @@ import { useNav } from '../lib/nav';
 import { netPnl, grossPnl, plannedRisk, rMultiple, rewardRisk, holdingMinutes, demoCandles } from '../lib/calc';
 import { parseCsv, suggestMapping, FIELD_TARGETS, SAMPLE_CSV, duplicateKey, cellNum } from '../lib/csv';
 import { uid } from '../lib/seed';
+import { compressScreenshot } from '../lib/img';
 import type { AssetClass, Direction, Trade } from '../lib/types';
 
 const COLUMNS = [
@@ -36,6 +37,13 @@ export function TradeLog() {
     if (route.param === 'new') setShowManual(true);
     else if (route.param === 'import') setShowImport(true);
   }, [route.param]);
+
+  // Global "Add Trade" event — fired by the N keyboard shortcut and the sidebar/topbar buttons.
+  useEffect(() => {
+    const open = () => setShowManual(true);
+    window.addEventListener('kj-add-trade', open);
+    return () => window.removeEventListener('kj-add-trade', open);
+  }, []);
 
   const all = useMemo(() => applyFilters(state.trades, f), [state.trades, f]);
   const sorted = useMemo(() => {
@@ -198,27 +206,8 @@ export function TradeLog() {
 }
 
 
-/** Resize + JPEG-compress a screenshot so it fits demo local storage (~150-400 KB). */
-export function compressScreenshot(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      const max = 1400;
-      const scale = Math.min(1, max / Math.max(img.width, img.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(img.width * scale);
-      canvas.height = Math.round(img.height * scale);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) { URL.revokeObjectURL(url); reject(new Error('Canvas unavailable')); return; }
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL('image/jpeg', 0.82));
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read that image')); };
-    img.src = url;
-  });
-}
+/** Resize + JPEG-compress a screenshot (implementation moved to lib/img — kept exported for existing imports). */
+export { compressScreenshot };
 
 /* ============ manual / edit trade form ============ */
 export function TradeForm({ initial, onSave, onCancel }: { initial?: Trade; onSave: (t: Trade) => void; onCancel: () => void }) {
@@ -640,7 +629,7 @@ export function TradeDetail({ id }: { id: string }) {
               <span className="small muted"><span className="legend-dot" style={{ background: '#34d399' }} /> Entry {trade.entryPrice}</span>
               <span className="small muted"><span className="legend-dot" style={{ background: '#fbbf24' }} /> Exit {trade.exitPrice}</span>
               {trade.stopLoss !== undefined && <span className="small muted"><span className="legend-dot" style={{ background: '#fb7185' }} /> Stop {trade.stopLoss}</span>}
-              {trade.targets?.map((t, i) => <span key={i} className="small muted"><span className="legend-dot" style={{ background: '#2dd4bf' }} /> Target {i + 1}: {t}</span>)}
+              {trade.targets?.map((t, i) => <span key={i} className="small muted"><span className="legend-dot" style={{ background: '#6156d8' }} /> Target {i + 1}: {t}</span>)}
             </div>
           </section>
 
