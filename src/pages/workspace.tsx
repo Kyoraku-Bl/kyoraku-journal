@@ -9,10 +9,10 @@ import { excerpt, looksLikeHtml, sanitizeHtml, stripHtml } from '../lib/noteHtml
 import type { Strategy } from '../lib/types';
 
 /* ================= STRATEGIES ================= */
-const STRAT_COLORS = ['#6156d8', '#84cc16', '#38bdf8', '#f79009', '#a78bfa', '#f04438'];
+const STRAT_COLORS = ['#7C6CFF', '#10B981', '#38bdf8', '#F5A524', '#a78bfa', '#E5484D'];
 const STRAT_TEMPLATES: Omit<Strategy, 'id'>[] = [
-  { name: 'Pullback to value', description: 'Buy/sell pullbacks toward VWAP or a marked level after the opening drive.', market: 'Stocks · US equities', timeframe: '5m / 15m', entryRules: 'Wait for the pullback to hold the level and print a confirmation candle in the trade direction.', exitRules: 'Partials at 1R and 2R. Trail the remainder to the next level.', riskRules: '0.5% max risk. No averaging losers.', checklist: ['Level marked pre-market', 'Invalidation defined', 'Size from stop'], color: '#6156d8' },
-  { name: 'Breakout & retest', description: 'Trade range breaks only after a successful retest holds.', market: 'Futures · ES/NQ', timeframe: '15m', entryRules: 'Break with volume, retest the broken level, enter on the hold.', exitRules: 'Target measured move; exit if the retest fails back inside the range.', riskRules: 'Full stop below the retest low/high. Max 2 attempts per range.', checklist: ['Range defined', 'Volume confirmed', 'Retest held'], color: '#84cc16' },
+  { name: 'Pullback to value', description: 'Buy/sell pullbacks toward VWAP or a marked level after the opening drive.', market: 'Stocks · US equities', timeframe: '5m / 15m', entryRules: 'Wait for the pullback to hold the level and print a confirmation candle in the trade direction.', exitRules: 'Partials at 1R and 2R. Trail the remainder to the next level.', riskRules: '0.5% max risk. No averaging losers.', checklist: ['Level marked pre-market', 'Invalidation defined', 'Size from stop'], color: '#7C6CFF' },
+  { name: 'Breakout & retest', description: 'Trade range breaks only after a successful retest holds.', market: 'Futures · ES/NQ', timeframe: '15m', entryRules: 'Break with volume, retest the broken level, enter on the hold.', exitRules: 'Target measured move; exit if the retest fails back inside the range.', riskRules: 'Full stop below the retest low/high. Max 2 attempts per range.', checklist: ['Range defined', 'Volume confirmed', 'Retest held'], color: '#10B981' },
   { name: 'Fade the extremes', description: 'Mean-reversion fades at statistically stretched levels with weakening momentum.', market: 'Crypto · majors', timeframe: '1h / daily', entryRules: 'Price ≥ 2× ATR from value + momentum divergence or failed continuation.', exitRules: 'Take profit toward the mean; stop above/below the extreme.', riskRules: 'Smaller size (counter-trend). No adds.', checklist: ['Stretch measured', 'Divergence noted', 'Mean target marked'], color: '#38bdf8' },
 ];
 
@@ -67,7 +67,7 @@ export function Strategies() {
               const m = computeMetrics(ts);
               return (
                 <button key={s.id} onClick={() => setSelectedId(s.id)} aria-pressed={selectedId === s.id}
-                  style={{ textAlign: 'left', background: selectedId === s.id ? 'var(--panel2)' : 'var(--panel)', border: `1px solid ${selectedId === s.id ? s.color : 'var(--border)'}`, borderRadius: 14, padding: '13px 15px', color: 'var(--text)', width: '100%' }}>
+                  style={{ textAlign: 'left', background: selectedId === s.id ? 'var(--panel2)' : 'var(--panel)', border: `1px solid ${selectedId === s.id ? s.color : 'var(--border)'}`, borderRadius: 12, padding: '13px 15px', color: 'var(--text)', width: '100%' }}>
                   <span className="hrow between">
                     <b><span className="legend-dot" style={{ background: s.color, marginRight: 8 }} />{s.name}</b>
                     {s.archived ? <span className="pill">ARCHIVED</span> : s.isDemo ? <span className="pill amber">SAMPLE</span> : null}
@@ -144,7 +144,7 @@ function StrategyModal({ open, strategy, onClose, onSave }: { open: boolean; str
   const set = (k: keyof Strategy, v: string) => setF((o) => ({ ...o, [k]: v }));
   return (
     <Modal open={open} onClose={onClose} title={strategy ? 'Edit strategy' : 'New strategy'} sub="A playbook your trades can be linked to." wide>
-      {err && <div className="notice" role="alert" style={{ borderColor: '#7f1d2d', background: 'var(--red-bg)', color: 'var(--red)', marginBottom: 12 }}>{err}</div>}
+      {err && <div className="notice red" role="alert" style={{ marginBottom: 12 }}>{err}</div>}
       <form onSubmit={(e) => { e.preventDefault(); if (!f.name.trim()) return setErr('Strategy name is required.'); onSave({ ...f, name: f.name.trim(), checklist: checklistText.split('\n').map((s) => s.trim()).filter(Boolean) }); }}>
         <div className="grid g2">
           <div className="field"><label className="flabel" htmlFor="sm-name">Name *</label><input id="sm-name" value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="VWAP Pullback" required /></div>

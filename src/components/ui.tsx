@@ -63,25 +63,25 @@ export function LogoMark({ size = 34 }: { size?: number }) {
     <svg width={size} height={size} viewBox="0 0 32 32" role="img" aria-label="Kyoraku Journal logo">
       <defs>
         <linearGradient id="kyo-g" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#7c3aed" />
-          <stop offset="0.55" stopColor="#c026d3" />
-          <stop offset="1" stopColor="#ec4899" />
+          <stop offset="0" stopColor="#A3E635" />
+          <stop offset="0.55" stopColor="#4ADE80" />
+          <stop offset="1" stopColor="#10B981" />
         </linearGradient>
       </defs>
       <rect width="32" height="32" rx="9" fill="url(#kyo-g)" />
-      <path d="M7.5 9.5c2.2-1.3 4.3-1.3 6.5 0v13.5c-2.2-1.3-4.3-1.3-6.5 0z" fill="#ffffff" opacity="0.96" />
-      <path d="M24.5 9.5c-2.2-1.3-4.3-1.3-6.5 0v13.5c2.2-1.3 4.3-1.3 6.5 0z" fill="#ffffff" opacity="0.76" />
-      <path d="M16 9.5v13.5" stroke="#7c3aed" strokeWidth="1" opacity="0.4" />
-      <g stroke="#4c1d95" strokeWidth="1.15" strokeLinecap="round">
+      <path d="M7.5 9.5c2.2-1.3 4.3-1.3 6.5 0v13.5c-2.2-1.3-4.3-1.3-6.5 0z" fill="#0B101E" opacity="0.92" />
+      <path d="M24.5 9.5c-2.2-1.3-4.3-1.3-6.5 0v13.5c2.2-1.3 4.3-1.3 6.5 0z" fill="#0B101E" opacity="0.66" />
+      <path d="M16 9.5v13.5" stroke="#0B101E" strokeWidth="1" opacity="0.35" />
+      <g stroke="#0B101E" strokeWidth="1.15" strokeLinecap="round" opacity="0.85">
         <path d="M11.6 13.9v5.9" />
         <path d="M14.6 11.3v6.8" />
         <path d="M17.6 8.9v6.7" />
         <path d="M20.6 6.9v5.6" />
       </g>
-      <rect x="10.5" y="15.3" width="2.3" height="3.4" rx="0.8" fill="#7c3aed" />
-      <rect x="13.5" y="12.9" width="2.3" height="3.9" rx="0.8" fill="#c026d3" />
-      <rect x="16.5" y="10.5" width="2.3" height="3.8" rx="0.8" fill="#db2777" />
-      <rect x="19.5" y="8.3" width="2.3" height="3.4" rx="0.8" fill="#a3e635" />
+      <rect x="10.5" y="15.3" width="2.3" height="3.4" rx="0.8" fill="#0B101E" opacity="0.9" />
+      <rect x="13.5" y="12.9" width="2.3" height="3.9" rx="0.8" fill="#0B101E" opacity="0.75" />
+      <rect x="16.5" y="10.5" width="2.3" height="3.8" rx="0.8" fill="#0B101E" opacity="0.9" />
+      <rect x="19.5" y="8.3" width="2.3" height="3.4" rx="0.8" fill="#0B101E" opacity="0.75" />
     </svg>
   );
 }
@@ -160,7 +160,7 @@ export function Modal({ open, onClose, title, sub, children, wide }: { open: boo
 export function EmptyState({ icon = 'info', title, text, action }: { icon?: string; title: string; text: string; action?: React.ReactNode }) {
   return (
     <div className="empty">
-      <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 10, color: 'var(--muted2)' }}><Icon name={icon} size={38} sw={1.4} /></div>
+      <div className="empty-ico"><Icon name={icon} size={24} sw={1.7} /></div>
       <div className="big">{title}</div>
       <p style={{ maxWidth: 420, margin: '0 auto 14px' }}>{text}</p>
       {action}
@@ -209,13 +209,19 @@ export function Meter({ value, tone = '', label }: { value: number; tone?: strin
   );
 }
 
-export function StatCard({ label, value, delta, deltaTone, icon, hint }: { label: string; value: React.ReactNode; delta?: React.ReactNode; deltaTone?: string; icon?: string; hint?: string }) {
+export function StatCard({ label, value, delta, deltaTone, icon, hint, children }: { label: string; value: React.ReactNode; delta?: React.ReactNode; deltaTone?: string; icon?: string; hint?: string; children?: React.ReactNode }) {
   return (
-    <div className="card" style={{ padding: 15 }}>
-      <div className="stat-label">{icon && <Icon name={icon} size={13} sw={2.2} />}{label}</div>
-      <div className="stat-value">{value}</div>
+    <div className="card stat-card">
+      <div className="stat-top">
+        {icon && <span className="stat-ico" aria-hidden="true"><Icon name={icon} size={15} sw={2.2} /></span>}
+        <span className="stat-label">{label}</span>
+      </div>
+      <div className="stat-body">
+        <div className="stat-value">{value}</div>
+        {children && <div className="stat-visual">{children}</div>}
+      </div>
       {delta !== undefined && <div className={`stat-delta ${deltaTone ?? 'muted'}`}>{delta}</div>}
-      {hint && <div className="tiny muted" style={{ marginTop: 4 }}>{hint}</div>}
+      {hint && <div className="stat-hint tiny muted">{hint}</div>}
     </div>
   );
 }

@@ -37,7 +37,7 @@ export function seedState(): AppState {
   const today = new Date();
   const accounts: Account[] = [
     { id: 'acc-main', name: 'Main · IBKR Paper', broker: 'Interactive Brokers (demo)', type: 'Personal', baseCurrency: 'USD', startingBalance: 50000, createdAt: iso(addDays(today, -120)) },
-    { id: 'acc-prop', name: 'Eval · 50K Challenge', broker: 'Prop firm (user-configured)', type: 'Evaluation', baseCurrency: 'USD', startingBalance: 50000, profitTarget: 3000, dailyLossLimit: 2500, maxDrawdown: 2500, trailingDrawdown: false, consistencyRule: true, consistencyPct: 40, minTradingDays: 5, payoutMilestone1: 1500, createdAt: iso(addDays(today, -60)) },
+    { id: 'acc-prop', name: 'Eval · 50K Challenge', broker: 'Prop firm (user-configured)', type: 'Evaluation', baseCurrency: 'USD', startingBalance: 50000, profitTarget: 3000, dailyLossLimit: 2500, maxDrawdown: 2500, drawdownType: 'static', trailingDrawdown: false, consistencyRule: true, consistencyPct: 40, minTradingDays: 5, payoutMilestone1: 1500, createdAt: iso(addDays(today, -60)) },
     { id: 'acc-crypto', name: 'Crypto · Spot', broker: 'Exchange (manual entry)', type: 'Personal', baseCurrency: 'USD', startingBalance: 12000, createdAt: iso(addDays(today, -90)) },
   ];
 
@@ -50,7 +50,7 @@ export function seedState(): AppState {
     exitRules: 'Take partials at 1R and 2R. Move stop to breakeven after 1R. Exit fully at target or thesis invalidation.',
     riskRules: 'Max 0.5% definitions-style risk per trade in this sample. Daily stop after two full-risk losses.',
     checklist: ['Pre-market levels marked', 'Invalidation price defined', 'Position size calculated', 'No earnings surprise risk ignored'],
-    color: ['#6156d8', '#84cc16', '#38bdf8', '#f79009'][i],
+    color: ['#7C6CFF', '#10B981', '#38bdf8', '#F5A524'][i],
   }));
 
   const trades: Trade[] = [];
@@ -128,7 +128,7 @@ export function seedState(): AppState {
     widgets: { summary: true, dailyChart: true, cumulative: true, calendar: true, consistency: true, recentTrades: true, recentNotes: true, propProgress: true },
     notifications: { sessionRecap: true, drawdownWarning: true, weeklyReport: false },
     aiEnabled: false, aiProvider: 'Not configured', onboarded: false,
-    assetClasses: ['Stocks', 'Futures', 'Crypto', 'Forex', 'Options'],
+    assetClasses: ['Stocks', 'Futures', 'Crypto', 'Forex', 'Options', 'Indices'],
   };
 
   return { trades, accounts, strategies, notes, journalDays, backtestSessions: [], importBatches: [], tags: ['A+ setup', 'breakout', 'pullback', 'FOMO', 'oversized', 'B setup', 'news-driven', 'reviewed'], settings, user: null };

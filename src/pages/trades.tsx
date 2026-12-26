@@ -295,14 +295,14 @@ export function TradeForm({ initial, onSave, onCancel }: { initial?: Trade; onSa
   return (
     <form onSubmit={submit} noValidate>
       {toastEl}
-      {err && <div className="notice" role="alert" style={{ borderColor: '#7f1d2d', background: 'var(--red-bg)', color: 'var(--red)', marginBottom: 12 }}>{err}</div>}
+      {err && <div className="notice red" role="alert" style={{ marginBottom: 12 }}>{err}</div>}
       <div className="grid g2">
         <div className="field"><label className="flabel" htmlFor="tf-symbol">Symbol *</label><input id="tf-symbol" value={f.symbol} onChange={(e) => set('symbol', e.target.value)} placeholder="NVDA" required /></div>
         <div className="field"><label className="flabel" htmlFor="tf-acct">Account</label>
           <ModernSelect id="tf-acct" ariaLabel="Account" value={f.accountId} onChange={(v) => set('accountId', v)}
             options={state.accounts.map((a) => ({ value: a.id, label: `${a.name} (${a.baseCurrency})` }))} /></div>
         <div className="field"><label className="flabel" htmlFor="tf-asset">Asset class</label>
-          <ModernSelect id="tf-asset" ariaLabel="Asset class" value={f.assetClass} onChange={(v) => set('assetClass', v)} options={['Stocks', 'Options', 'Futures', 'Forex', 'Crypto'].map((a) => ({ value: a, label: a }))} /></div>
+          <ModernSelect id="tf-asset" ariaLabel="Asset class" value={f.assetClass} onChange={(v) => set('assetClass', v)} options={['Stocks', 'Options', 'Futures', 'Forex', 'Crypto', 'Indices'].map((a) => ({ value: a, label: a }))} /></div>
         <div className="field"><label className="flabel" htmlFor="tf-dir">Direction</label>
           <ModernSelect id="tf-dir" ariaLabel="Direction" value={f.direction} onChange={(v) => set('direction', v)} options={[{ value: 'Long', label: 'Long' }, { value: 'Short', label: 'Short' }]} /></div>
         <div className="field"><label className="flabel" htmlFor="tf-entry">Entry time *</label><input id="tf-entry" type="datetime-local" value={f.entryTime} onChange={(e) => set('entryTime', e.target.value)} required /></div>
@@ -369,7 +369,7 @@ export function TradeForm({ initial, onSave, onCancel }: { initial?: Trade; onSa
 function ManualTradeModal({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: (t: Trade) => void }) {
   const { patch } = useStore();
   return (
-    <Modal open={open} onClose={onClose} title="Add trade manually" sub="Fields marked * are required. Works for stocks, options, futures, forex and crypto." wide>
+    <Modal open={open} onClose={onClose} title="Add trade manually" sub="Fields marked * are required. Works for stocks, options, futures, forex, crypto and indices." wide>
       <TradeForm onCancel={onClose} onSave={(t) => { patch((s) => ({ ...s, trades: [t, ...s.trades] })); onSaved(t); }} />
     </Modal>
   );
@@ -444,7 +444,7 @@ function ImportModal({ open, onClose, onToast }: { open: boolean; onClose: () =>
       if (existing.has(key) || seen.has(key)) continue;
       seen.add(key);
       const assetRaw = (g('assetClass') ?? '').toLowerCase();
-      const assetClass = (['Stocks', 'Options', 'Futures', 'Forex', 'Crypto'].find((a) => a.toLowerCase() === assetRaw) ?? 'Stocks') as AssetClass;
+      const assetClass = (['Stocks', 'Options', 'Futures', 'Forex', 'Crypto', 'Indices'].find((a) => a.toLowerCase() === assetRaw) ?? 'Stocks') as AssetClass;
       const stopLoss = cellNum(row, mapping.stopLoss);
       created.push({
         id: uid('trade-'), accountId, broker: 'CSV import', symbol: p.symbol!, assetClass, direction,
@@ -475,7 +475,7 @@ function ImportModal({ open, onClose, onToast }: { open: boolean; onClose: () =>
 
   return (
     <Modal open={open} onClose={onClose} title="Import trades from CSV" sub="Preview, map columns, validate and de-duplicate before anything lands in your journal." wide>
-      {err && <div className="notice" role="alert" style={{ borderColor: '#7f1d2d', background: 'var(--red-bg)', color: 'var(--red)', marginBottom: 12 }}>{err}</div>}
+      {err && <div className="notice red" role="alert" style={{ marginBottom: 12 }}>{err}</div>}
       {!parsed ? (
         <div>
           <div className="field"><label className="flabel" htmlFor="imp-acct">Import into account</label>
@@ -535,7 +535,7 @@ function ImportModal({ open, onClose, onToast }: { open: boolean; onClose: () =>
       {state.importBatches.length === 0 ? <p className="muted small">No imports yet in this demo session.</p> : (
         <div className="stack" style={{ gap: 8 }}>
           {state.importBatches.slice(0, 5).map((b) => (
-            <div key={b.id} className="hrow between" style={{ background: 'var(--panel2)', border: '1px solid var(--border)', borderRadius: 10, padding: '8px 11px' }}>
+            <div key={b.id} className="hrow between" style={{ background: 'var(--panel2)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 11px' }}>
               <span className="small"><b>{b.source}</b> · {b.rows} trades · {timeFmt(b.at)}</span>
               <button className="btn sm danger" onClick={() => undoBatch(b.id)}><Icon name="refresh" size={13} /> Undo batch</button>
             </div>
@@ -626,10 +626,10 @@ export function TradeDetail({ id }: { id: string }) {
             <div className="sub">Synthetic <b>demo</b> price series for visualisation only — not real market history for this trade.</div>
             <div className="mt8 chart-box"><CandleChart candles={candles} visibleTo={candles.length} markers={markers} highlightIndex={28} /></div>
             <div className="hrow mt8" style={{ flexWrap: 'wrap' }}>
-              <span className="small muted"><span className="legend-dot" style={{ background: '#34d399' }} /> Entry {trade.entryPrice}</span>
-              <span className="small muted"><span className="legend-dot" style={{ background: '#fbbf24' }} /> Exit {trade.exitPrice}</span>
-              {trade.stopLoss !== undefined && <span className="small muted"><span className="legend-dot" style={{ background: '#fb7185' }} /> Stop {trade.stopLoss}</span>}
-              {trade.targets?.map((t, i) => <span key={i} className="small muted"><span className="legend-dot" style={{ background: '#6156d8' }} /> Target {i + 1}: {t}</span>)}
+              <span className="small muted"><span className="legend-dot" style={{ background: '#10B981' }} /> Entry {trade.entryPrice}</span>
+              <span className="small muted"><span className="legend-dot" style={{ background: '#F5A524' }} /> Exit {trade.exitPrice}</span>
+              {trade.stopLoss !== undefined && <span className="small muted"><span className="legend-dot" style={{ background: '#E5484D' }} /> Stop {trade.stopLoss}</span>}
+              {trade.targets?.map((t, i) => <span key={i} className="small muted"><span className="legend-dot" style={{ background: '#7C6CFF' }} /> Target {i + 1}: {t}</span>)}
             </div>
           </section>
 
@@ -698,7 +698,7 @@ export function TradeDetail({ id }: { id: string }) {
                 <button className="btn sm danger mt8" onClick={() => { update((t) => ({ ...t, screenshotUrl: undefined, screenshotLabel: undefined })); toast('Screenshot removed.'); }}><Icon name="trash" size={13} /> Remove screenshot</button>
               </div>
             ) : trade.screenshotLabel ? (
-              <div className="hrow between mt8" style={{ background: 'var(--panel2)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px' }}>
+              <div className="hrow between mt8" style={{ background: 'var(--panel2)', border: '1px solid var(--border)', borderRadius: 8, padding: '10px 12px' }}>
                 <span className="small"><Icon name="note" size={14} /> {trade.screenshotLabel}</span>
                 <button className="btn sm danger" onClick={() => { update((t) => ({ ...t, screenshotLabel: undefined })); toast('Screenshot detached.'); }}>Remove</button>
               </div>
@@ -716,7 +716,7 @@ export function TradeDetail({ id }: { id: string }) {
             {state.notes.filter((n) => n.linkedTradeId === trade.id).length === 0
               ? <p className="muted small mt8">None yet. <button className="btn sm ghost" onClick={() => go({ name: 'notebook' })}>Create one in the Notebook</button></p>
               : state.notes.filter((n) => n.linkedTradeId === trade.id).map((n) => (
-                <button key={n.id} className="hrow" style={{ width: '100%', textAlign: 'left', background: 'var(--panel2)', border: '1px solid var(--border)', borderRadius: 10, padding: '9px 11px', color: 'var(--text)', marginTop: 8 }} onClick={() => go({ name: 'notebook', param: n.id })}>
+                <button key={n.id} className="hrow" style={{ width: '100%', textAlign: 'left', background: 'var(--panel2)', border: '1px solid var(--border)', borderRadius: 8, padding: '9px 11px', color: 'var(--text)', marginTop: 8 }} onClick={() => go({ name: 'notebook', param: n.id })}>
                   <Icon name="note" size={15} /><span className="small"><b>{n.title}</b><br /><span className="tiny muted">{dateFmt(n.updatedAt)}</span></span>
                 </button>
               ))}

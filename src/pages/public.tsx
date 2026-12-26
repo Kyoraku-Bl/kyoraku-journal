@@ -41,7 +41,7 @@ export function Landing() {
           <a href="#pricing">Pricing</a>
           <a href="#faq">Resources <Icon name="chevD" size={13} /></a>
         </nav>
-        <button className="btn ghost" style={{ color: '#241a45', fontWeight: 650 }} onClick={() => go({ name: 'signin' })}>Log In</button>
+        <button className="btn ghost" style={{ color: '#141A2E', fontWeight: 650 }} onClick={() => go({ name: 'signin' })}>Log In</button>
         <button className="btn-grad" onClick={() => go({ name: 'dashboard' })}>Get Started <Icon name="chevR" size={15} /></button>
       </header>
 
@@ -57,7 +57,7 @@ export function Landing() {
             </div>
           </div>
           <div style={{ marginTop: 30 }}>
-            <div className="stat-label" style={{ color: '#a39bbd' }}>Everything in one place · 6+ tools</div>
+            <div className="stat-label" style={{ color: '#8B94AB' }}>Everything in one place · 6+ tools</div>
             <div className="tool-pills">
               {toolPills.map((t) => <span key={t} className="tool-pill"><i />{t}</span>)}
             </div>
@@ -67,19 +67,19 @@ export function Landing() {
         <div className="mock-wrap" aria-label="Preview of the Kyoraku Journal dashboard with sample data">
           <div className="mock2">
             <div className="mock2-bar">
-              <span className="mock-dot" style={{ background: '#fb7185' }} /><span className="mock-dot" style={{ background: '#fbbf24' }} /><span className="mock-dot" style={{ background: '#34d399' }} />
+              <span className="mock-dot" style={{ background: '#E5484D' }} /><span className="mock-dot" style={{ background: '#F5A524' }} /><span className="mock-dot" style={{ background: '#10B981' }} />
               <span className="small muted" style={{ marginLeft: 6 }}>kyoraku-journal.app/dashboard</span>
               <span className="pill amber" style={{ marginLeft: 'auto' }}>SAMPLE DATA</span>
             </div>
             <div style={{ padding: 16 }}>
               <div className="hrow between" style={{ flexWrap: 'wrap', gap: 8 }}>
-                <div><div className="stat-label">Net P&L (sample)</div><div style={{ fontSize: 26, fontWeight: 850, letterSpacing: '-.03em', color: m.net >= 0 ? '#059669' : '#e11d48' }}>{moneySigned(m.net)}</div></div>
+                <div><div className="stat-label">Net P&L (sample)</div><div style={{ fontSize: 26, fontWeight: 850, letterSpacing: '-.03em', color: m.net >= 0 ? '#0A9763' : '#E5484D' }}>{moneySigned(m.net)}</div></div>
                 <div className="hrow" style={{ gap: 8 }}><span className="pill teal">Win {m.winRate.toFixed(1)}%</span><span className="pill">PF {m.profitFactor?.toFixed(2) ?? '—'}</span><span className="pill">{int(m.count)} trades</span></div>
               </div>
-              <div style={{ marginTop: 8 }}><AreaChart points={cumPoints.slice(-60)} height={138} format={(v) => money(v)} color="#7c3aed" /></div>
+              <div style={{ marginTop: 8 }}><AreaChart points={cumPoints.slice(-60)} height={138} format={(v) => money(v)} color="#0A9763" /></div>
               <div className="cal-grid" style={{ gridTemplateColumns: 'repeat(7,1fr)', gap: 5, marginTop: 10 }} aria-hidden="true">
                 {dayCells.map(([d, v]) => (
-                  <div key={d} style={{ borderRadius: 8, padding: '6px 0', textAlign: 'center', fontSize: 10.5, fontWeight: 750, background: v > 0 ? '#d1fae5' : v < 0 ? '#ffe4e6' : '#f1eef9', color: v > 0 ? '#047857' : v < 0 ? '#be123c' : '#8b84a8' }}>
+                  <div key={d} style={{ borderRadius: 8, padding: '6px 0', textAlign: 'center', fontSize: 10.5, fontWeight: 750, background: v > 0 ? '#E6F8F1' : v < 0 ? '#ffe4e6' : '#eef1f5', color: v > 0 ? '#0A7A55' : v < 0 ? '#be123c' : '#7E879E' }}>
                     {money(Math.abs(v) >= 1000 ? v / 1000 : v)}{Math.abs(v) >= 1000 ? 'k' : ''}
                   </div>
                 ))}
@@ -88,13 +88,13 @@ export function Landing() {
           </div>
 
           <div className="float-card c1" style={{ top: -26, right: -14, width: 248 }}>
-            <div className="hrow" style={{ gap: 9 }}><span style={{ width: 34, height: 34, borderRadius: '50%', background: '#ede9fe', display: 'grid', placeItems: 'center', color: '#7c3aed' }}><Icon name="sparkle" size={17} /></span>
+            <div className="hrow" style={{ gap: 9 }}><span style={{ width: 34, height: 34, borderRadius: '50%', background: '#e6f6ee', display: 'grid', placeItems: 'center', color: '#047857' }}><Icon name="sparkle" size={17} /></span>
               <div><b style={{ fontSize: 13 }}>Coach insight</b><div className="tiny muted">What if I only take A+ setups?</div></div></div>
-            <div style={{ fontSize: 19, fontWeight: 850, marginTop: 8, color: '#059669' }}>+{money(Math.max(0, m.net * 0.62))}</div>
+            <div style={{ fontSize: 19, fontWeight: 850, marginTop: 8, color: '#0A9763' }}>+{money(Math.max(0, m.net * 0.62))}</div>
             <div className="tiny muted">Computed from your top-2 setups in this sample journal — sources cited in-app.</div>
           </div>
           <div className="float-card c2" style={{ left: -22, bottom: 64, width: 236 }}>
-            <div className="hrow" style={{ gap: 9 }}><span style={{ width: 32, height: 32, borderRadius: '50%', background: '#ede9fe', display: 'grid', placeItems: 'center', color: '#7c3aed' }}><Icon name="check" size={15} /></span>
+            <div className="hrow" style={{ gap: 9 }}><span style={{ width: 32, height: 32, borderRadius: '50%', background: '#e6f6ee', display: 'grid', placeItems: 'center', color: '#047857' }}><Icon name="check" size={15} /></span>
               <div><b style={{ fontSize: 12.5 }}>CSV IMPORT READY</b><div className="tiny muted">Preview · mapping · dedup · undo</div></div></div>
             <div className="tiny muted mt8">Broker auto-sync arrives with a real backend — until then, import honestly in minutes.</div>
           </div>
@@ -120,7 +120,7 @@ export function Landing() {
         <div className="feat-grid mt20">
           {features.map((f) => (
             <article className="feat" key={f.title}>
-              <div className="fic" style={{ background: '#ede9fe', color: '#7c3aed' }}><Icon name={f.icon} size={20} /></div>
+              <div className="fic" style={{ background: '#e6f6ee', color: '#047857' }}><Icon name={f.icon} size={20} /></div>
               <h3>{f.title}</h3><p>{f.text}</p>
             </article>
           ))}
@@ -130,9 +130,9 @@ export function Landing() {
       <section className="section" id="how" style={{ paddingTop: 10 }}>
         <h2>From messy exports to clear edge — in three steps</h2>
         <div className="steps mt20">
-          <div className="card"><div className="step-num" style={{ background: '#ede9fe', color: '#7c3aed' }}>1</div><h3 style={{ margin: '0 0 6px' }}>Import or enter trades</h3><p className="prose">Upload a broker CSV with guided column mapping and duplicate checks, paste the built-in sample file, or add trades manually with screenshots, executions, stops and targets.</p></div>
-          <div className="card"><div className="step-num" style={{ background: '#ede9fe', color: '#7c3aed' }}>2</div><h3 style={{ margin: '0 0 6px' }}>Review every session</h3><p className="prose">Daily P&L calendar, plan-vs-execution notes, emotional state and rule adherence — so you see <i>how</i> you traded, not just the result.</p></div>
-          <div className="card"><div className="step-num" style={{ background: '#ede9fe', color: '#7c3aed' }}>3</div><h3 style={{ margin: '0 0 6px' }}>Fix the leaks</h3><p className="prose">Break performance down by strategy, symbol, time of day and tags. Replay the trades that hurt and backtest the adjustments before risking live capital.</p></div>
+          <div className="card"><div className="step-num" style={{ background: '#e6f6ee', color: '#047857' }}>1</div><h3 style={{ margin: '0 0 6px' }}>Import or enter trades</h3><p className="prose">Upload a broker CSV with guided column mapping and duplicate checks, paste the built-in sample file, or add trades manually with screenshots, executions, stops and targets.</p></div>
+          <div className="card"><div className="step-num" style={{ background: '#e6f6ee', color: '#047857' }}>2</div><h3 style={{ margin: '0 0 6px' }}>Review every session</h3><p className="prose">Daily P&L calendar, plan-vs-execution notes, emotional state and rule adherence — so you see <i>how</i> you traded, not just the result.</p></div>
+          <div className="card"><div className="step-num" style={{ background: '#e6f6ee', color: '#047857' }}>3</div><h3 style={{ margin: '0 0 6px' }}>Fix the leaks</h3><p className="prose">Break performance down by strategy, symbol, time of day and tags. Replay the trades that hurt and backtest the adjustments before risking live capital.</p></div>
         </div>
         <div className="card mt20">
           <div className="hrow between" style={{ flexWrap: 'wrap', gap: 12 }}>
@@ -147,7 +147,7 @@ export function Landing() {
         <h2>Pricing</h2>
         <p className="prose" style={{ maxWidth: 620 }}>This build is a free, self-contained demo workspace. The tiers below show how a production launch could be structured — no payments are processed here.</p>
         <div className="grid g3 mt20">
-          <div className="price-card hot" style={{ borderColor: '#a78bfa', boxShadow: '0 0 0 1px #a78bfa, 0 24px 60px rgba(124,58,237,.16)' }}>
+          <div className="price-card hot" style={{ borderColor: '#10b981', boxShadow: '0 0 0 1px #10b981, 0 24px 60px rgba(16,185,129,.16)' }}>
             <span className="pill teal">START HERE</span>
             <h3 style={{ margin: '10px 0 2px' }}>Demo — Free</h3>
             <div style={{ fontSize: 32, fontWeight: 800 }}>$0</div>
@@ -195,7 +195,7 @@ export function Landing() {
           ))}
         </div>
       </section>
-      <footer style={{ borderTop: '1px solid #ece5fa' }}>
+      <footer style={{ borderTop: '1px solid #E9E7FC' }}>
         <div className="lnav2" style={{ padding: '22px 24px' }}>
           <div className="hrow" style={{ gap: 8 }}><LogoMark size={28} /><span className="small muted">Kyoraku Journal — original demo product. Not investment advice.</span></div>
           <span style={{ flex: 1 }} />
@@ -275,7 +275,7 @@ export function Auth({ mode }: { mode: 'signin' | 'signup' | 'reset' }) {
             {tab !== 'reset' && (
               <div className="field"><label className="flabel" htmlFor="au-pass">Password</label><input id="au-pass" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={tab === 'signup' ? 'new-password' : 'current-password'} placeholder="Minimum 6 characters" required /></div>
             )}
-            {err && <div className="notice" style={{ borderColor: '#7f1d2d', background: 'var(--red-bg)', color: 'var(--red)', marginBottom: 12 }} role="alert">{err}</div>}
+            {err && <div className="notice red" style={{ marginBottom: 12 }} role="alert">{err}</div>}
             {notice && <div className="notice mt8 mb0" role="status">{notice}</div>}
             <button className="btn primary" type="submit" style={{ width: '100%', justifyContent: 'center', padding: '11px', marginTop: 6 }}>
               {tab === 'signin' ? 'Sign in' : tab === 'signup' ? 'Create free account' : 'Email reset instructions'}
@@ -344,7 +344,7 @@ export function Onboarding() {
             <div className="field"><label className="flabel" htmlFor="ob-acct">New account name</label><input id="ob-acct" value={acctName} onChange={(e) => setAcctName(e.target.value)} placeholder="e.g. Perp DEX · Personal" /></div>
             <div className="field"><label className="flabel">Asset classes you trade</label>
               <div className="hrow" style={{ flexWrap: 'wrap' }}>
-                {(['Stocks', 'Options', 'Futures', 'Forex', 'Crypto'] as AssetClass[]).map((a) => (
+                {(['Stocks', 'Options', 'Futures', 'Forex', 'Crypto', 'Indices'] as AssetClass[]).map((a) => (
                   <button key={a} className={`pill ${assets.includes(a) ? 'teal' : ''}`} onClick={() => toggleAsset(a)} aria-pressed={assets.includes(a)}>{assets.includes(a) ? '✓ ' : ''}{a}</button>
                 ))}
               </div></div>
