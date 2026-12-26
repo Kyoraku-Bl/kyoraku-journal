@@ -142,27 +142,33 @@ function Shell() {
         </div>
         <div className="sidebar-cta">
           <button className="sidebar-add" onClick={() => { openTrade(); setMenuOpen(false); }}>
-            <Icon name="plus" size={16} sw={2.4} /> Add Trade
+            <Icon name="plus" size={16} sw={2.4} /> <span className="nav-txt">Add Trade</span>
             <kbd className="kbd kbd-on-dark" title="Press N anywhere to add a trade">N</kbd>
           </button>
         </div>
-        <nav className="nav">
-          {NAV_FLAT.map((it) => {
-            const active = route.name === it.name || (it.name === 'trades' && route.name === 'trade');
-            return (
-              <button key={it.name} className={`nav-item${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined}
-                onClick={() => { go({ name: it.route }); setMenuOpen(false); }}>
-                <Icon name={it.icon} size={17} /> {it.label}
-                {it.badge && <span className="nav-badge">{it.badge}</span>}
-                {it.name === 'trades' && todayPnlNote > 0 && <span className="nav-badge">{todayPnlNote} today</span>}
-              </button>
-            );
-          })}
+        <nav className="nav" aria-label="Sections">
+          {NAV.map((sec) => (
+            <div className="nav-group" key={sec.section}>
+              <div className="nav-label">{sec.section}</div>
+              {sec.items.map((it) => {
+                const active = route.name === it.name || (it.name === 'trades' && route.name === 'trade');
+                return (
+                  <button key={it.name} className={`nav-item${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined}
+                    title={it.label}
+                    onClick={() => { go({ name: it.route }); setMenuOpen(false); }}>
+                    <Icon name={it.icon} size={17} /> <span className="nav-txt">{it.label}</span>
+                    {it.badge && <span className="nav-badge">{it.badge}</span>}
+                    {it.name === 'trades' && todayPnlNote > 0 && <span className="nav-badge">{todayPnlNote} today</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
         <div className="sidebar-foot">
           <div className="demo-pill"><Icon name="flask" size={15} /><span><b>Demo mode.</b> Sample data, local storage only. Export anytime in Settings.</span></div>
-          <button className="nav-item" style={{ marginTop: 8 }} onClick={() => { patch((s) => ({ ...s, user: null })); go({ name: 'landing' }); }}>
-            <Icon name="user" size={16} /> {state.user ? `${state.user.name} · Sign out` : 'Sign out'}
+          <button className="nav-item" onClick={() => { patch((s) => ({ ...s, user: null })); go({ name: 'landing' }); }}>
+            <Icon name="user" size={16} /> <span className="nav-txt">{state.user ? `${state.user.name} · Sign out` : 'Sign out'}</span>
           </button>
         </div>
       </aside>
@@ -193,11 +199,11 @@ function Shell() {
           </button>
         </header>
         <main className="content" key={route.name + (route.param ?? '')}>{page}</main>
-        <footer style={{ padding: '14px 20px', borderTop: '1px solid var(--border)' }}>
+        <footer className="app-foot">
           <span className="tiny muted">Kyoraku Journal demo workspace · Original product — not affiliated with any other trading journal · Sample data only, not investment advice · Demo auth & data stay in this browser</span>
         </footer>
       </div>
-      {sysToast && <div className="toast" role="alert" style={sysToast.err ? { borderColor: '#b42318' } : undefined}>{sysToast.msg}</div>}
+      {sysToast && <div className={`toast${sysToast.err ? ' err' : ''}`} role="alert">{sysToast.msg}</div>}
     </div>
   );
 }

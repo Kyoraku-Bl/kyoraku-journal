@@ -9,6 +9,7 @@ export interface FilterState {
   strategyId: string;
   symbol: string;
   direction: string;
+  session: string; // 'all' or recorded SessionName / 'Unknown'
   range: '7D' | '30D' | '90D' | 'YTD' | 'ALL' | 'custom';
   from: string;
   to: string;
@@ -17,7 +18,7 @@ export interface FilterState {
 export const defaultFilters = (): FilterState => {
   const to = new Date().toISOString().slice(0, 10);
   const from = new Date(Date.now() - 89 * 86400000).toISOString().slice(0, 10);
-  return { accountId: 'all', asset: 'all', strategyId: 'all', symbol: '', direction: 'all', range: '90D', from, to };
+  return { accountId: 'all', asset: 'all', strategyId: 'all', symbol: '', direction: 'all', session: 'all', range: '90D', from, to };
 };
 
 const Ctx = createContext<{ f: FilterState; setF: (p: Partial<FilterState>) => void; saved: { name: string; f: FilterState }[]; saveView: (name: string) => void; deleteView: (name: string) => void } | null>(null);
@@ -56,6 +57,7 @@ export function applyFilters(trades: Trade[], f: FilterState): Trade[] {
     if (f.asset !== 'all' && t.assetClass !== f.asset) return false;
     if (f.strategyId !== 'all' && t.strategyId !== f.strategyId) return false;
     if (f.direction !== 'all' && t.direction !== f.direction) return false;
+    if (f.session !== 'all' && (t.session ?? 'Unknown') !== f.session) return false;
     if (f.symbol && !t.symbol.toLowerCase().includes(f.symbol.toLowerCase())) return false;
     const day = t.exitTime.slice(0, 10);
     if (f.from && day < f.from) return false;
@@ -83,7 +85,7 @@ export function FilterBar({ compact = false }: { compact?: boolean }) {
         <div className="field">
           <label className="flabel" htmlFor="f-asset">Market</label>
           <ModernSelect id="f-asset" ariaLabel="Market filter" value={f.asset} onChange={(v) => setF({ asset: v })}
-            options={[{ value: 'all', label: 'All markets' }, ...['Stocks', 'Options', 'Futures', 'Forex', 'Crypto'].map((a) => ({ value: a, label: a }))]} />
+            options={[{ value: 'all', label: 'All markets' }, ...['Stocks', 'Options', 'Futures', 'Forex', 'Crypto', 'Indices'].map((a) => ({ value: a, label: a }))]} />
         </div>
         <div className="field">
           <label className="flabel" htmlFor="f-strat">Strategy</label>
@@ -94,6 +96,11 @@ export function FilterBar({ compact = false }: { compact?: boolean }) {
           <label className="flabel" htmlFor="f-dir">Direction</label>
           <ModernSelect id="f-dir" ariaLabel="Direction filter" value={f.direction} onChange={(v) => setF({ direction: v })}
             options={[{ value: 'all', label: 'Both' }, { value: 'Long', label: 'Long' }, { value: 'Short', label: 'Short' }]} />
+        </div>
+        <div className="field">
+          <label className="flabel" htmlFor="f-session">Session</label>
+          <ModernSelect id="f-session" ariaLabel="Trading session filter" value={f.session} onChange={(v) => setF({ session: v })}
+            options={[{ value: 'all', label: 'All sessions' }, ...['Asia', 'London', 'New York', 'Pre-market', 'After hours', 'Unknown'].map((s) => ({ value: s, label: s }))]} />
         </div>
         <div className="field">
           <span className="flabel">Date range</span>

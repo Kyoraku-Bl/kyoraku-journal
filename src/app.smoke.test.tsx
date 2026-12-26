@@ -182,4 +182,166 @@ describe('economic calendar', () => {
     await act(async () => { calTab.click(); });
     expect(container.textContent).toContain('Core PCE Price Index');
   });
+
+  it('widget manager: hides, reorders and resets the layout', async () => {
+    await render('#dashboard');
+    const qa = (sel: string) => Array.from(container.querySelectorAll(sel));
+    const btnByText = (text: string) => qa('button').find((b) => (b.textContent ?? '').includes(text)) as HTMLElement | undefined;
+    const btnByLabel = (label: string) => qa('button').find((b) => b.getAttribute('aria-label') === label) as HTMLElement | undefined;
+
+    const edit = btnByText('Edit widgets');
+    expect(edit).toBeTruthy();
+    await act(async () => { edit!.click(); });
+    expect(container.querySelector('.widget-list')).toBeTruthy();
+
+    // hide a widget → its card disappears; re-show → back
+    const toggle = qa('input[type="checkbox"]').find((i) => i.closest('label')?.getAttribute('aria-label') === 'Equity curve — cumulative P&L') as HTMLInputElement | undefined;
+    expect(toggle).toBeTruthy();
+    await act(async () => { toggle!.click(); });
+    expect(qa('h3').some((h) => h.textContent === 'Net cumulative P&L')).toBe(false);
+    await act(async () => { toggle!.click(); });
+    expect(qa('h3').some((h) => h.textContent === 'Net cumulative P&L')).toBe(true);
+
+    // reorder: move Performance score down → Cumulative P&L becomes the first manager row
+    const down = btnByLabel('Move KPI cards down');
+    expect(down).toBeTruthy();
+    await act(async () => { down!.click(); });
+    expect(container.querySelector('.widget-list .widget-row .small')?.textContent).toBe('Performance score (radar)');
+
+    // reset restores the default order and closes the panel
+    const reset = btnByText('Reset layout');
+    expect(reset).toBeTruthy();
+    await act(async () => { reset!.click(); });
+    expect(container.querySelector('.widget-list')).toBeNull();
+    expect(container.querySelector('.widget-list')).toBeNull();
+    expect(qa('h3').some((h) => h.textContent === 'Net cumulative P&L')).toBe(true);
+  });
+
+  it('calendar: session filter selects Asia and day cells carry hover tooltips', async () => {
+    await render('#calendar');
+    expect(container.querySelector('.cal-cell')).toBeTruthy();
+
+    // TradeZella-style hover tooltip present with the day's trade count
+    const tip = container.querySelector('.cal-cell .cal-tip');
+    expect(tip).toBeTruthy();
+    expect(tip!.textContent).toContain('trades');
+
+    // global session filter: open, pick Asia, value persists
+    const sessionBtn = Array.from(container.querySelectorAll('button'))
+      .find((b) => b.getAttribute('aria-label') === 'Trading session filter') as HTMLElement | undefined;
+    expect(sessionBtn).toBeTruthy();
+    await act(async () => { sessionBtn!.click(); });
+    const asia = Array.from(container.querySelectorAll('[role="option"]'))
+      .find((o) => o.textContent?.trim() === 'Asia') as HTMLElement | undefined;
+    expect(asia).toBeTruthy();
+    await act(async () => { asia!.click(); });
+    expect(container.querySelector('button[aria-label="Trading session filter"]')!.textContent).toContain('Asia');
+  });
+});
+
+describe('prop challenge accounts', () => {
+  const setField = async (selector: string, value: string) => {
+    const el = container.querySelector(selector) as HTMLInputElement | HTMLTextAreaElement | null;
+    expect(el, `field ${selector} should exist`).toBeTruthy();
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
+      el!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+
+  const choose = async (selector: string, label: string) => {
+    const button = container.querySelector(selector) as HTMLButtonElement | null;
+    expect(button, `select ${selector} should exist`).toBeTruthy();
+    await act(async () => { button!.click(); });
+    const option = Array.from(container.querySelectorAll('[role="option"]'))
+      .find((o) => o.textContent?.trim() === label) as HTMLElement | undefined;
+    expect(option, `option ${label} should exist`).toBeTruthy();
+    await act(async () => { option!.click(); });
+  };
+
+  it('saves drawdown rules and cash fields and shows the cash profit verdict', async () => {
+    await render('#prop');
+    await setField('#pr-challengeCost', '100');
+    await setField('#pr-payoutsReceived', '500');
+    await setField('#pr-rules-notes', 'Floating loss limit; max risk per trade: 0.5%.');
+    await choose('#pr-drawdown-type', 'Trailing (Intraday)');
+    await choose('#pr-instrument', 'CFDs');
+    await choose('#pr-evaluation-phase', '1 Phase Evaluation');
+    const save = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Save rules')) as HTMLButtonElement;
+    await act(async () => { save.click(); });
+
+    expect(container.textContent).toContain('Floating loss limit');
+    expect(container.textContent).toContain('Trailing (Intraday)');
+    expect(container.textContent).toContain('CFDs');
+    expect(container.textContent).toContain('1 Phase Evaluation');
+    expect(container.textContent).toContain('PROFITABLE');
+    expect(container.textContent).toContain('$400.00');
+  });
+
+  it('creates a CFD challenge with Trailing (EOD), phase, notes, cost and payouts', async () => {
+    await render('#prop');
+    const create = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('New challenge account')) as HTMLButtonElement;
+    await act(async () => { create.click(); });
+    await setField('#pc-name', 'Test challenge');
+    await setField('#pc-cost', '250');
+    await setField('#pc-payouts', '100');
+    await setField('#pc-rules', 'Floating loss limit and risk per trade notes.');
+    await choose('#pc-currency', 'MAD');
+    expect(container.querySelector('#pc-evaluation-phase')).toBeNull();
+    await choose('#pc-instrument', 'CFDs');
+    expect(container.querySelector('#pc-evaluation-phase')).toBeTruthy();
+    await choose('#pc-evaluation-phase', '2 Phase Evaluation');
+    await choose('#pc-dd-type', 'Trailing (EOD)');
+    const submit = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Create account')) as HTMLButtonElement;
+    await act(async () => { submit.click(); });
+
+    const card = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Test challenge')) as HTMLButtonElement | undefined;
+    expect(card).toBeTruthy();
+    expect(card!.textContent).toContain('MAD');
+    expect(card!.textContent).toContain('CFDs');
+    expect(card!.textContent).toContain('2 Phase Evaluation');
+    await act(async () => { card!.click(); });
+    expect((container.querySelector('#pr-rules-notes') as HTMLTextAreaElement).value).toContain('Floating loss limit');
+    expect((container.querySelector('#pr-challengeCost') as HTMLInputElement).value).toBe('250');
+    expect((container.querySelector('#pr-payoutsReceived') as HTMLInputElement).value).toBe('100');
+  });
+
+  it('does not require an evaluation phase for a funded CFD account', async () => {
+    await render('#prop');
+    const create = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('New challenge account')) as HTMLButtonElement;
+    await act(async () => { create.click(); });
+    await setField('#pc-name', 'Funded CFD');
+    await setField('#pc-cost', '0');
+    await setField('#pc-payouts', '0');
+    await choose('#pc-type', 'Funded');
+    await choose('#pc-instrument', 'CFDs');
+    expect(container.querySelector('#pc-evaluation-phase')).toBeNull();
+    expect(container.textContent).toContain('Funded CFD accounts do not require an evaluation phase.');
+    const submit = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Create account')) as HTMLButtonElement;
+    await act(async () => { submit.click(); });
+
+    const card = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('Funded CFD')) as HTMLButtonElement | undefined;
+    expect(card).toBeTruthy();
+    expect(card!.textContent).toContain('Funded');
+    expect(card!.textContent).toContain('CFDs');
+    await act(async () => { card!.click(); });
+    expect(container.querySelector('#pr-evaluation-phase')).toBeNull();
+    expect(container.textContent).toContain('Not applicable — funded');
+  });
+});
+
+describe('manual trade asset classes', () => {
+  it('offers and selects Indices', async () => {
+    await render('#dashboard');
+    await act(async () => { (document.querySelector('.sidebar-add') as HTMLButtonElement).click(); });
+    const asset = document.querySelector('#tf-asset') as HTMLButtonElement | null;
+    expect(asset).toBeTruthy();
+    await act(async () => { asset!.click(); });
+    const indices = Array.from(document.querySelectorAll('[role="option"]'))
+      .find((o) => o.textContent?.trim() === 'Indices') as HTMLElement | undefined;
+    expect(indices).toBeTruthy();
+    await act(async () => { indices!.click(); });
+    expect(document.querySelector('#tf-asset')!.textContent).toContain('Indices');
+  });
 });

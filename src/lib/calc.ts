@@ -186,6 +186,133 @@ export function groupMetrics<T extends Trade>(trades: Trade[], key: (t: T) => st
     .sort((a, b) => b.metrics.net - a.metrics.net);
 }
 
+/* ---------- session / calendar / scoring helpers ---------- */
+
+/** Entry-hour session bucket used for hour-based session analytics. */
+export type PerfSession = 'Asia' | 'London' | 'New York' | 'Late';
+export function sessionOf(entryTime: string): PerfSession {
+  const h = Number(entryTime.slice(11, 13));
+  if (!Number.isFinite(h)) return 'Late';
+  return h < 8 ? 'Asia' : h < 13 ? 'London' : h < 21 ? 'New York' : 'Late';
+}
+
+export const SESSION_LABELS: Record<PerfSession, string> = {
+  Asia: '00–08 · Asia',
+  London: '08–13 · London',
+  'New York': '13–21 · New York',
+  Late: '21–24 · Late',
+};
+
+export interface DayStats {
+  tradingDays: number;
+  profitableDays: number;
+  losingDays: number;
+  breakevenDays: number;
+  dayWinRate: number; // % of trading days that closed green (0-100)
+}
+/** Day-level statistics — distinct from trade win rate. */
+export function dayStats(trades: Trade[]): DayStats {
+  const daily = dailyPnl(trades);
+  let profitableDays = 0, losingDays = 0, breakevenDays = 0;
+  for (const v of daily.values()) {
+    if (v > 0.005) profitableDays++;
+    else if (v < -0.005) losingDays++;
+    else breakevenDays++;
+  }
+  const tradingDays = daily.size;
+  return {
+    tradingDays,
+    profitableDays,
+    losingDays,
+    breakevenDays,
+    dayWinRate: tradingDays ? (profitableDays / tradingDays) * 100 : 0,
+  };
+}
+
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
+export interface PerformanceScore {
+  /** 0–100 composite, or null when the sample cannot support it. */
+  score: number | null;
+  winRateNorm: number;   // 0–1
+  avgWinLossNorm: number; // 0–1
+  pfNorm: number;        // 0–1
+  winRate: number;       // raw %
+  avgWinLossRatio: number | null; // avgWin / |avgLoss|
+  profitFactor: number | null;
+  insufficientReason: string | null;
+  note: string;
+}
+
+/**
+ * Zella-inspired performance score — fully transparent methodology:
+ *   score = 100 × ( 0.40 × normalised win rate
+ *                  + 0.30 × normalised avg win/loss ratio  (0× → 0, 2×+ → 1)
+ *                  + 0.30 × normalised profit factor       (0 → 0, 3.0+ → 1) )
+ * Every input is clamped to 0–1 before weighting. Requires ≥5 closed trades
+ * with at least one win AND one loss (otherwise the ratio/PF are undefined).
+ * Summarises past journal data only — never a forecast.
+ */
+export function performanceScore(trades: Trade[]): PerformanceScore {
+  const m = computeMetrics(trades);
+  const note = 'Score = 40% × win rate + 30% × average win/loss ratio (0× → 0, 2×+ → full) + 30% × profit factor (0 → 0, 3.0+ → full). Each input is normalised to 0–1 before weighting. Needs ≥5 closed trades with both wins and losses. Past data only — not a prediction.';
+  const base = {
+    winRate: m.winRate,
+    avgWinLossRatio: m.wins && m.losses && m.avgLoss !== 0 ? m.avgWin / Math.abs(m.avgLoss) : null,
+    profitFactor: m.profitFactor,
+    note,
+  };
+  if (m.count < 5) {
+    return { ...base, score: null, winRateNorm: 0, avgWinLossNorm: 0, pfNorm: 0,
+      insufficientReason: `Only ${m.count} closed trade${m.count === 1 ? '' : 's'} in view — at least 5 are required for a stable score.` };
+  }
+  if (m.wins === 0 || m.losses === 0) {
+    return { ...base, score: null, winRateNorm: clamp01(m.winRate / 100), avgWinLossNorm: 0, pfNorm: 0,
+      insufficientReason: 'The score needs both winning and losing trades so average win vs average loss can be compared.' };
+  }
+  const ratio = m.avgWin / Math.abs(m.avgLoss);
+  const winRateNorm = clamp01(m.winRate / 100);
+  const avgWinLossNorm = clamp01(ratio / 2);
+  const pfNorm = clamp01((m.profitFactor ?? 0) / 3);
+  const score = Math.round(100 * (0.4 * winRateNorm + 0.3 * avgWinLossNorm + 0.3 * pfNorm));
+  return { ...base, score, winRateNorm, avgWinLossNorm, pfNorm, insufficientReason: null };
+}
+
+/** The equally-long window immediately before [from, to] (yyyy-mm-dd). */
+export function prevRange(from: string, to: string): { from: string; to: string } | null {
+  const f = Date.parse(from), t = Date.parse(to);
+  if (!Number.isFinite(f) || !Number.isFinite(t) || t < f) return null;
+  const len = t - f;
+  const pTo = f - 86400000;
+  const pFrom = pTo - len;
+  if (!Number.isFinite(pFrom)) return null;
+  return { from: new Date(pFrom).toISOString().slice(0, 10), to: new Date(pTo).toISOString().slice(0, 10) };
+}
+
+/** Average holding time in minutes across closed trades (null when empty). */
+export function avgHoldMinutes(trades: Trade[]): number | null {
+  const closed = trades.filter((t) => t.status === 'Closed');
+  if (!closed.length) return null;
+  return Math.round(closed.reduce((s, t) => s + holdingMinutes(t), 0) / closed.length);
+}
+
+/** Closed trades per week over the observed span (null when <2 trades). */
+export function tradeFrequency(trades: Trade[]): { perWeek: number; spanDays: number } | null {
+  const closed = trades.filter((t) => t.status === 'Closed')
+    .sort((a, b) => +new Date(a.exitTime) - +new Date(b.exitTime));
+  if (closed.length < 2) return null;
+  const spanMs = +new Date(closed[closed.length - 1].exitTime) - +new Date(closed[0].exitTime);
+  const spanDays = Math.max(1, Math.round(spanMs / 86400000));
+  return { perWeek: (closed.length / spanDays) * 7, spanDays };
+}
+
+export const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+/** 0 = Monday … 6 = Sunday (matches the calendar's Monday-first grid). */
+export function weekdayIndex(iso: string): number {
+  const d = new Date(`${iso.slice(0, 10)}T00:00:00`);
+  return (d.getDay() + 6) % 7;
+}
+
 /** Deterministic pseudo-random generator (seeded) for demo chart series. */
 export function seededRandom(seed: number) {
   let s = seed >>> 0;

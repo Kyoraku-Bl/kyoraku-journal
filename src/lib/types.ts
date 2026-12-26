@@ -1,6 +1,9 @@
-export type AssetClass = 'Stocks' | 'Options' | 'Futures' | 'Forex' | 'Crypto';
+export type AssetClass = 'Stocks' | 'Options' | 'Futures' | 'Forex' | 'Crypto' | 'Indices';
 export type Direction = 'Long' | 'Short';
 export type AccountType = 'Personal' | 'Evaluation' | 'Funded';
+export type DrawdownType = 'static' | 'trailing-eod' | 'trailing-intraday';
+export type ChallengeInstrument = 'Futures' | 'CFDs' | 'Perpetuals';
+export type EvaluationPhase = '1' | '2';
 export type SessionName = 'Asia' | 'London' | 'New York' | 'Pre-market' | 'After hours' | 'Unknown';
 
 export interface Account {
@@ -14,10 +17,23 @@ export interface Account {
   profitTarget?: number;
   dailyLossLimit?: number;
   maxDrawdown?: number;
+  /** Explicit drawdown method. Older saved accounts may only have trailingDrawdown. */
+  drawdownType?: DrawdownType;
+  /** Legacy mirror for either trailing method; retained for saved-data compatibility. */
   trailingDrawdown?: boolean;
+  /** Product used by the challenge; optional for older saved accounts. */
+  challengeInstrument?: ChallengeInstrument;
+  /** Required when challengeInstrument is CFDs; otherwise not applicable. */
+  evaluationPhase?: EvaluationPhase;
   consistencyRule?: boolean;
   consistencyPct?: number;
   minTradingDays?: number;
+  /** Other rules from the firm's contract, kept as user-entered reference notes. */
+  rulesNotes?: string;
+  /** Total amount paid to purchase this challenge, in baseCurrency. */
+  challengeCost?: number;
+  /** Total cash received from the prop firm for this account, in baseCurrency. */
+  payoutsReceived?: number;
   payoutMilestone1?: number;
   createdAt: string;
 }
@@ -144,6 +160,8 @@ export interface Settings {
   theme: 'dark' | 'light';
   metricMode: 'currency' | 'percent' | 'r' | 'hidden';
   widgets: Record<string, boolean>;
+  /** Optional user-ordered dashboard widget keys (missing keys fall back to defaults). */
+  widgetOrder?: string[];
   notifications: { sessionRecap: boolean; drawdownWarning: boolean; weeklyReport: boolean };
   aiEnabled: boolean;
   aiProvider: string;

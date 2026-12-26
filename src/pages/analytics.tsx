@@ -181,7 +181,7 @@ export function Analytics() {
       {tab === 'overview' && (
         <div className="stack">
           <div className="two-col">
-            <section className="card"><h3>Cumulative P&L curve</h3><div className="sub">Running net P&L over the filtered range.</div><div className="mt8"><AreaChart points={cumPoints} format={(v) => moneySigned(v)} color={m.net >= 0 ? '#6156d8' : '#f04438'} /></div></section>
+            <section className="card"><h3>Cumulative P&L curve</h3><div className="sub">Running net P&L over the filtered range.</div><div className="mt8"><AreaChart points={cumPoints} format={(v) => moneySigned(v)} color={m.net >= 0 ? '#0A9763' : '#E5484D'} /></div></section>
             <section className="card">
               <h3>Win vs loss</h3><div className="sub">Distribution of outcomes in this view.</div>
               <div className="hrow mt14" style={{ justifyContent: 'center', gap: 20, flexWrap: 'wrap' }}>
@@ -213,7 +213,7 @@ export function Analytics() {
       {tab === 'risk' && (
         <div className="stack">
           <div className="two-col">
-            <section className="card"><h3>Drawdown curve</h3><div className="sub">Distance below the running peak. Max drawdown here: <b>{hidden ? '••••' : money(m.maxDrawdown)}</b>.</div><div className="mt8"><AreaChart points={ddPoints} format={(v) => moneySigned(v)} color="#fb7185" /></div></section>
+            <section className="card"><h3>Drawdown curve</h3><div className="sub">Distance below the running peak. Max drawdown here: <b>{hidden ? '••••' : money(m.maxDrawdown)}</b>.</div><div className="mt8"><AreaChart points={ddPoints} format={(v) => moneySigned(v)} color="#E5484D" /></div></section>
             <section className="card">
               <h3>Planned vs realised risk</h3>
               <p className="prose mt8">Of <b>{plannedVsRealized.withStop}</b> trades with a defined stop: <b>{plannedVsRealized.worseThanPlanned}</b> lost more than −1R (slippage, moved stops or oversized exits), <b>{plannedVsRealized.betterThanPlanned}</b> finished profitable. Planned risk is |entry − stop| × quantity; realised R is net P&L ÷ planned risk.</p>
@@ -236,7 +236,7 @@ export function Analytics() {
         <div className="stack">
           <TableBreakdown title="By instrument / symbol" sub="Every symbol with a trade in view." rows={bySymbol} trades={trades} exportName="by-symbol" />
           <div className="two-col">
-            <TableBreakdown title="By asset class" sub="Stocks, options, futures, forex, crypto." rows={byAsset} trades={trades} exportName="by-asset" />
+            <TableBreakdown title="By asset class" sub="Stocks, options, futures, forex, crypto, indices." rows={byAsset} trades={trades} exportName="by-asset" />
             <TableBreakdown title="By direction" sub="Long vs short outcomes." rows={byDirection} trades={trades} exportName="by-direction" />
           </div>
           <div className="two-col">

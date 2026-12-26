@@ -3,15 +3,17 @@ import { Icon, Modal, EmptyState, Switch, useToast, Meter, PnL, DirectionPill, M
 import { CandleChart } from '../components/charts';
 import { useStore, money, moneySigned, int, dateFmt, timeFmt, download, toCsv } from '../lib/store';
 import { useNav } from '../lib/nav';
-import { computeMetrics, consistencyScore, dailyPnl, netPnl, rMultiple, demoCandles, groupMetrics, seededRandom } from '../lib/calc';
+import { computeMetrics, consistencyScore, netPnl, rMultiple, demoCandles, groupMetrics, seededRandom } from '../lib/calc';
+import { CHALLENGE_INSTRUMENT_OPTIONS, EVALUATION_PHASE_OPTIONS, challengeAccountStats, challengeCashStatus, challengeFinanceByCurrency, challengeInstrumentLabel, DRAWDOWN_TYPE_OPTIONS, drawdownLabel, drawdownTypeOf, evaluationPhaseLabel, isEvaluationPhaseRequired } from '../lib/prop';
 import { uid, DEMO_START_PRICES } from '../lib/seed';
+import { DASHBOARD_WIDGETS } from '../lib/widgets';
 import {
   type EconEvent, type EconCache, type EconStatus, type Importance,
   IMP_LABEL, parseCalendarText, mergeEvents, loadEconCache, saveEconCache, clearEconCache,
   fetchForexFactory, fetchTradingView, fetchCustomFeed, sampleEvents, countdown, eventDate,
 } from '../lib/econ';
 import { stripHtml, looksLikeHtml, escapeHtml } from '../lib/noteHtml';
-import type { Account, Direction, SimTrade } from '../lib/types';
+import type { Account, ChallengeInstrument, Direction, DrawdownType, EvaluationPhase, SimTrade } from '../lib/types';
 
 /* ================= REPLAY ================= */
 export function Replay() {
@@ -332,32 +334,48 @@ export function PropAccounts() {
   const [showCreate, setShowCreate] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Partial<Account>>({});
+  const hidden = state.settings.metricMode === 'hidden';
 
   const personal = state.accounts.filter((a) => a.type === 'Personal');
   const challenges = state.accounts.filter((a) => a.type !== 'Personal');
   const sel = state.accounts.find((a) => a.id === selectedId) ?? challenges[0] ?? null;
-
-  const statsFor = (a: Account) => {
-    const ts = state.trades.filter((t) => t.accountId === a.id && t.status === 'Closed').sort((x, y) => +new Date(x.exitTime) - +new Date(y.exitTime));
-    let cum = a.startingBalance, peak = cum, maxDDFromStart = 0;
-    for (const t of ts) { cum += netPnl(t); peak = Math.max(peak, cum); maxDDFromStart = Math.max(maxDDFromStart, a.startingBalance - cum); }
-    const pnl = cum - a.startingBalance;
-    const today = new Date().toISOString().slice(0, 10);
-    const todayPnl = ts.filter((t) => t.exitTime.slice(0, 10) === today).reduce((s, t) => s + netPnl(t), 0);
-    const tradingDays = new Set(ts.map((t) => t.exitTime.slice(0, 10))).size;
-    const bestDay = Math.max(0, ...Object.values(Object.fromEntries(Object.entries(dailyPnl(ts)) as [string, number][])).map((v: number) => v), 0);
-    void bestDay;
-    const dailyMap = dailyPnl(ts);
-    const bestDayPnl = dailyMap.size ? Math.max(...dailyMap.values()) : 0;
-    return { pnl, equity: cum, peak, drawdownNow: peak - cum, maxDDFromStart, todayPnl, tradingDays, bestDayPnl, count: ts.length };
-  };
+  const financeRows = challengeFinanceByCurrency(challenges, state.trades);
+  const statsFor = (a: Account) => challengeAccountStats(a, state.trades);
+  const instrumentSummary = (a: Account) => `${challengeInstrumentLabel(a)}${isEvaluationPhaseRequired(a) ? ` · ${evaluationPhaseLabel(a.evaluationPhase)}` : ''}`;
 
   const saveRules = () => {
     if (!sel) return;
-    patch((s) => ({ ...s, accounts: s.accounts.map((a) => a.id === sel.id ? { ...a, ...draft, id: a.id } : a) }));
+    const next = { ...sel, ...draft, id: sel.id };
+    const invalidCashValue = (v: number | undefined) => v !== undefined && (!Number.isFinite(v) || v < 0);
+    if (invalidCashValue(next.challengeCost) || invalidCashValue(next.payoutsReceived)) {
+      toast('Challenge cost and payouts received must be non-negative numbers.');
+      return;
+    }
+    if (isEvaluationPhaseRequired(next) && next.evaluationPhase !== '1' && next.evaluationPhase !== '2') {
+      toast('Select 1 Phase or 2 Phase Evaluation for a CFD challenge.');
+      return;
+    }
+    const nextType = next.drawdownType ?? drawdownTypeOf(next);
+    patch((s) => ({
+      ...s,
+      accounts: s.accounts.map((a) => a.id === sel.id ? {
+        ...a, ...draft, id: a.id,
+        drawdownType: nextType,
+        trailingDrawdown: nextType !== 'static',
+        challengeInstrument: next.challengeInstrument,
+        evaluationPhase: isEvaluationPhaseRequired(next) ? next.evaluationPhase : undefined,
+      } : a),
+    }));
     setDraft({});
     toast(`Rules updated for “${sel.name}”. Kyoraku Journal applies exactly the numbers you entered — it does not interpret any firm’s official rulebook.`);
   };
+
+  const statusLabel = (status: ReturnType<typeof challengeCashStatus>) => ({
+    'NO DATA': 'ADD CASH DATA', INCOMPLETE: 'INCOMPLETE', PROFITABLE: 'PROFITABLE',
+    'NOT PROFITABLE': 'NOT PROFITABLE', 'BREAK-EVEN': 'BREAK-EVEN',
+  }[status]);
+  const statusClass = (status: ReturnType<typeof challengeCashStatus>) =>
+    status === 'PROFITABLE' ? 'green' : status === 'NOT PROFITABLE' ? 'red' : status === 'BREAK-EVEN' || status === 'INCOMPLETE' ? 'amber' : '';
 
   return (
     <div>
@@ -366,7 +384,7 @@ export function PropAccounts() {
         <div><h2 className="page-title" style={{ margin: 0 }}>Prop accounts</h2><p className="page-sub" style={{ margin: '3px 0 0' }}>Personal and evaluation/funded accounts tracked separately, with your own configured rules.</p></div>
         <button className="btn primary" onClick={() => setShowCreate(true)}><Icon name="plus" size={14} /> New challenge account</button>
       </div>
-      <div className="notice" role="note"><Icon name="shield" size={16} /><span><b>Your rules, your responsibility:</b> Kyoraku Journal has no affiliation with any prop firm. Enter the limits from your own contract — “trailing”, “static” and consistency rules are interpreted differently by different firms, so the app shows headroom against <i>your</i> numbers only.</span></div>
+      <div className="notice" role="note"><Icon name="shield" size={16} /><span><b>Your rules, your responsibility:</b> Kyoraku Journal has no affiliation with any prop firm. Enter the limits from your own contract — “Static”, “Trailing (EOD)” and “Trailing (Intraday)” are labels for your chosen calculation method, not official rule interpretations.</span></div>
 
       {challenges.length === 0 ? (
         <div className="card mt14"><EmptyState icon="shield" title="No challenge accounts yet" text="Create an evaluation account with a profit target, daily loss limit and drawdown cap to start tracking headroom live." action={<button className="btn primary" onClick={() => setShowCreate(true)}>Create challenge</button>} /></div>
@@ -376,21 +394,22 @@ export function PropAccounts() {
             {challenges.map((a) => {
               const s = statsFor(a);
               const targetPct = a.profitTarget ? Math.max(0, Math.min(100, (s.pnl / a.profitTarget) * 100)) : 0;
-              const ddUsed = a.maxDrawdown ? Math.max(0, Math.min(100, (s.maxDDFromStart / a.maxDrawdown) * 100)) : 0;
-              const status = a.maxDrawdown && s.maxDDFromStart >= a.maxDrawdown ? 'BREACHED'
+              const ddUsed = a.maxDrawdown ? Math.max(0, Math.min(100, (s.maxDrawdown / a.maxDrawdown) * 100)) : 0;
+              const status = a.maxDrawdown && s.maxDrawdown >= a.maxDrawdown ? 'BREACHED'
                 : a.dailyLossLimit && s.todayPnl <= -a.dailyLossLimit ? 'DAILY LIMIT HIT'
                 : a.maxDrawdown && ddUsed > 80 ? 'WARNING'
                 : a.profitTarget && s.pnl >= a.profitTarget ? 'TARGET REACHED' : 'ON TRACK';
               return (
-                <button key={a.id} onClick={() => { setSelectedId(a.id); setDraft({}); }} aria-pressed={sel?.id === a.id} style={{ textAlign: 'left', background: 'var(--panel)', border: `1px solid ${sel?.id === a.id ? 'var(--teal)' : 'var(--border)'}`, borderRadius: 14, padding: 16, color: 'var(--text)', width: '100%' }}>
+                <button key={a.id} onClick={() => { setSelectedId(a.id); setDraft({}); }} aria-pressed={sel?.id === a.id} style={{ textAlign: 'left', background: 'var(--panel)', border: `1px solid ${sel?.id === a.id ? 'var(--teal)' : 'var(--border)'}`, borderRadius: 12, padding: 16, color: 'var(--text)', width: '100%' }}>
                   <span className="hrow between"><b>{a.name}</b><span className={`pill ${status === 'ON TRACK' || status === 'TARGET REACHED' ? 'green' : status === 'WARNING' ? 'amber' : 'red'}`}>{status}</span></span>
-                  <span className="tiny muted" style={{ display: 'block', marginTop: 3 }}>{a.type} · start {money(a.startingBalance, a.baseCurrency)} · equity <b className="mono">{money(s.equity, a.baseCurrency)}</b></span>
+                  <span className="tiny muted" style={{ display: 'block', marginTop: 3 }}>{a.type} · {drawdownLabel(a)} · {instrumentSummary(a)} · start {money(a.startingBalance, a.baseCurrency, hidden)} · equity <b className="mono">{money(s.equity, a.baseCurrency, hidden)}</b></span>
+                  <span className="tiny muted" style={{ display: 'block', marginTop: 5 }}>Challenge cost: {a.challengeCost !== undefined ? money(a.challengeCost, a.baseCurrency, hidden) : '—'} · Payouts received: {a.payoutsReceived !== undefined ? money(a.payoutsReceived, a.baseCurrency, hidden) : '—'}</span>
                   <span style={{ display: 'block', marginTop: 12 }}>
-                    <span className="hrow between small"><span>Profit target</span><span className="mono">{moneySigned(s.pnl, a.baseCurrency)} / {a.profitTarget ? money(a.profitTarget, a.baseCurrency) : '—'}</span></span>
+                    <span className="hrow between small"><span>Profit target</span><span className="mono">{moneySigned(s.pnl, a.baseCurrency, hidden)} / {a.profitTarget ? money(a.profitTarget, a.baseCurrency, hidden) : '—'}</span></span>
                     <Meter value={targetPct} tone={s.pnl < 0 ? 'red' : ''} label={`${a.name} target progress`} />
                   </span>
                   <span style={{ display: 'block', marginTop: 10 }}>
-                    <span className="hrow between small"><span>Drawdown used</span><span className="mono">{money(s.maxDDFromStart, a.baseCurrency)} / {a.maxDrawdown ? money(a.maxDrawdown, a.baseCurrency) : '—'}</span></span>
+                    <span className="hrow between small"><span>Drawdown used · {drawdownLabel(a)}</span><span className="mono">{money(s.maxDrawdown, a.baseCurrency, hidden)} / {a.maxDrawdown ? money(a.maxDrawdown, a.baseCurrency, hidden) : '—'}</span></span>
                     <Meter value={ddUsed} tone={ddUsed > 80 ? 'red' : ddUsed > 55 ? 'amber' : ''} label={`${a.name} drawdown used`} />
                   </span>
                   <span className="tiny muted" style={{ display: 'block', marginTop: 10 }}>Trading days logged: {s.tradingDays}{a.minTradingDays ? ` / ${a.minTradingDays} min` : ''} · {s.count} trades</span>
@@ -403,12 +422,16 @@ export function PropAccounts() {
             <section className="card">
               <h3>Consolidated overview</h3>
               <div className="detail-grid mt8" style={{ gridTemplateColumns: '1fr 1fr' }}>
-                <div className="kv"><div className="k">All challenge equity</div><div className="v">{money(challenges.reduce((sum, a) => sum + statsFor(a).equity, 0))}</div></div>
-                <div className="kv"><div className="k">Combined net P&L</div><div className="v"><PnL value={challenges.reduce((sum, a) => sum + statsFor(a).pnl, 0)} /></div></div>
+                {financeRows.map((row) => (
+                  <React.Fragment key={row.currency}>
+                    <div className="kv"><div className="k">{row.currency} · challenge equity</div><div className="v">{money(row.equity, row.currency, hidden)}</div></div>
+                    <div className="kv"><div className="k">{row.currency} · trading P&amp;L</div><div className="v"><PnL value={row.tradingPnl} currency={row.currency} hidden={hidden} /></div></div>
+                  </React.Fragment>
+                ))}
                 <div className="kv"><div className="k">Personal accounts</div><div className="v small">{personal.map((a) => a.name).join(' · ') || '—'}</div></div>
                 <div className="kv"><div className="k">Accounts tracked</div><div className="v">{challenges.length} challenge · {personal.length} personal</div></div>
               </div>
-              <p className="tiny muted mt8">Each account keeps its own rules and base currency — the consolidated view sums equity only, never blended rules.</p>
+              <p className="tiny muted mt8">Totals are kept per currency. Trading P&amp;L comes from closed trades and is not added to payouts, because a payout may already be a withdrawal of those profits.</p>
             </section>
 
             {sel && (
@@ -417,18 +440,21 @@ export function PropAccounts() {
                 <div className="sub">Edit the numbers to match your contract, then save. Warnings recompute instantly.</div>
                 {(() => {
                   const s = statsFor(sel);
-                  const ddHeadroom = sel.maxDrawdown ? Math.max(0, sel.maxDrawdown - s.maxDDFromStart) : undefined;
+                  const ddHeadroom = sel.maxDrawdown ? Math.max(0, sel.maxDrawdown - s.maxDrawdown) : undefined;
                   const dailyHeadroom = sel.dailyLossLimit ? sel.dailyLossLimit + s.todayPnl : undefined;
                   const consistencyOk = !sel.consistencyRule || !sel.consistencyPct || s.bestDayPnl <= (s.pnl / (sel.consistencyPct / 100) || Infinity);
                   return (
                     <div className="detail-grid mt14" style={{ gridTemplateColumns: '1fr 1fr' }}>
-                      <div className="kv"><div className="k">Distance to target</div><div className="v small">{sel.profitTarget ? money(Math.max(0, sel.profitTarget - s.pnl), sel.baseCurrency) : 'No target set'}</div></div>
-                      <div className="kv"><div className="k">Drawdown headroom</div><div className="v small">{ddHeadroom !== undefined ? money(ddHeadroom, sel.baseCurrency) : 'No DD limit set'}</div></div>
-                      <div className="kv"><div className="k">Today’s loss headroom</div><div className="v small">{dailyHeadroom !== undefined ? money(dailyHeadroom, sel.baseCurrency) : 'No daily limit set'}</div></div>
-                      <div className="kv"><div className="k">Consistency (best day)</div><div className="v small">{sel.consistencyRule ? `${money(s.bestDayPnl, sel.baseCurrency)} — ${consistencyOk ? 'within your rule' : 'check your rule'}` : 'Not enabled'}</div></div>
+                      <div className="kv"><div className="k">Distance to target</div><div className="v small">{sel.profitTarget ? money(Math.max(0, sel.profitTarget - s.pnl), sel.baseCurrency, hidden) : 'No target set'}</div></div>
+                      <div className="kv"><div className="k">Drawdown headroom · {drawdownLabel(sel)}</div><div className="v small">{ddHeadroom !== undefined ? money(ddHeadroom, sel.baseCurrency, hidden) : 'No DD limit set'}</div></div>
+                      <div className="kv"><div className="k">Today’s loss headroom</div><div className="v small">{dailyHeadroom !== undefined ? money(dailyHeadroom, sel.baseCurrency, hidden) : 'No daily limit set'}</div></div>
+                      <div className="kv"><div className="k">Consistency (best day)</div><div className="v small">{sel.consistencyRule ? `${money(s.bestDayPnl, sel.baseCurrency, hidden)} — ${consistencyOk ? 'within your rule' : 'check your rule'}` : 'Not enabled'}</div></div>
+                      <div className="kv"><div className="k">Instrument</div><div className="v small">{challengeInstrumentLabel(sel)}</div></div>
+                      <div className="kv"><div className="k">CFD evaluation phase</div><div className="v small">{isEvaluationPhaseRequired(sel) ? evaluationPhaseLabel(sel.evaluationPhase) : sel.challengeInstrument === 'CFDs' ? 'Not applicable — funded' : 'Not applicable'}</div></div>
                     </div>
                   );
                 })()}
+                {sel.rulesNotes && <div className="notice mt14"><Icon name="note" size={15} /><span><b>Firm rules / notes</b><div style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>{sel.rulesNotes}</div></span></div>}
                 <hr className="hr" />
                 <div className="grid g2">
                   {([
@@ -438,22 +464,69 @@ export function PropAccounts() {
                     ['maxDrawdown', 'Total max drawdown'],
                     ['minTradingDays', 'Min trading days'],
                     ['consistencyPct', 'Consistency % (best day)'],
+                    ['challengeCost', 'Challenge purchase cost'],
+                    ['payoutsReceived', 'Payouts received (total)'],
                     ['payoutMilestone1', 'Payout milestone 1'],
                   ] as [keyof Account, string][]).map(([k, label]) => (
                     <div className="field" key={k}><label className="flabel" htmlFor={`pr-${k}`}>{label}</label>
-                      <input id={`pr-${k}`} type="number" value={String(draft[k] ?? sel[k] ?? '')} onChange={(e) => setDraft((d) => ({ ...d, [k]: e.target.value === '' ? undefined : Number(e.target.value) }))} placeholder="—" /></div>
+                      <input id={`pr-${k}`} type="number" min={k === 'startingBalance' || k === 'challengeCost' || k === 'payoutsReceived' ? '0' : undefined} step="any" value={String(draft[k] ?? sel[k] ?? '')} onChange={(e) => setDraft((d) => ({ ...d, [k]: e.target.value === '' ? undefined : Number(e.target.value) }))} placeholder="—" /></div>
                   ))}
+                  <div className="field"><label className="flabel" htmlFor="pr-drawdown-type">Drawdown type</label>
+                    <ModernSelect id="pr-drawdown-type" ariaLabel="Drawdown type" value={draft.drawdownType ?? drawdownTypeOf(sel)} onChange={(v) => setDraft((d) => ({ ...d, drawdownType: v as DrawdownType }))} options={DRAWDOWN_TYPE_OPTIONS} /></div>
+                  <div className="field"><label className="flabel" htmlFor="pr-instrument">Instrument</label>
+                    <ModernSelect id="pr-instrument" ariaLabel="Challenge instrument" value={draft.challengeInstrument ?? sel.challengeInstrument ?? ''} placeholder="Select instrument" options={CHALLENGE_INSTRUMENT_OPTIONS} onChange={(v) => {
+                      const instrument = v as ChallengeInstrument;
+                      setDraft((d) => ({ ...d, challengeInstrument: instrument, evaluationPhase: instrument === 'CFDs' ? d.evaluationPhase : undefined }));
+                    }} /></div>
+                  {sel.type === 'Evaluation' && (draft.challengeInstrument ?? sel.challengeInstrument) === 'CFDs' && <div className="field"><label className="flabel" htmlFor="pr-evaluation-phase">CFD evaluation phase</label>
+                    <ModernSelect id="pr-evaluation-phase" ariaLabel="CFD evaluation phase" value={draft.evaluationPhase ?? sel.evaluationPhase ?? ''} placeholder="Select phase" options={EVALUATION_PHASE_OPTIONS} onChange={(v) => setDraft((d) => ({ ...d, evaluationPhase: v as EvaluationPhase }))} /></div>}
                 </div>
-                <div className="hrow" style={{ flexWrap: 'wrap', gap: 14 }}>
-                  <label className="hrow small"><Switch checked={draft.trailingDrawdown ?? !!sel.trailingDrawdown} onChange={(v) => setDraft((d) => ({ ...d, trailingDrawdown: v }))} label="Trailing drawdown" /> Trailing drawdown</label>
+                <div className="field mt8">
+                  <label className="flabel" htmlFor="pr-rules-notes">Additional firm rules / notes</label>
+                  <textarea id="pr-rules-notes" rows={3} value={draft.rulesNotes ?? sel.rulesNotes ?? ''} onChange={(e) => setDraft((d) => ({ ...d, rulesNotes: e.target.value }))} placeholder="Floating loss limit, risk per trade, news trading, consistency…" />
+                  <p className="tiny muted mt4">Reference notes for rules not covered by the numeric fields. Only the numeric limits above drive the app’s warnings.</p>
+                </div>
+                <div className="hrow" style={{ flexWrap: 'wrap', gap: 14, marginTop: 10 }}>
                   <label className="hrow small"><Switch checked={draft.consistencyRule ?? !!sel.consistencyRule} onChange={(v) => setDraft((d) => ({ ...d, consistencyRule: v }))} label="Consistency rule" /> Consistency rule</label>
                   <span style={{ flex: 1 }} />
                   <button className="btn primary sm" onClick={saveRules}><Icon name="check" size={13} /> Save rules</button>
                 </div>
-                <p className="tiny muted mt8">Trailing drawdown note: when enabled, your firm may measure drawdown from the highest equity point — Kyoraku Journal’s “drawdown now” (peak → current) shows that distance; confirm the exact mechanics in your contract.</p>
+                <p className="tiny muted mt8">Static, Trailing (EOD) and Trailing (Intraday) are saved as your chosen labels. EOD uses day-end equity; Intraday uses logged closed-trade equity points. Confirm the exact mechanics in your firm’s contract.</p>
               </section>
             )}
           </div>
+
+          <section className="card mt14">
+            <div className="hrow between" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <div><h3>Challenge profitability</h3><div className="sub">Cash result = payouts received − challenge purchase costs. Trading P&amp;L is shown separately.</div></div>
+              <span className="tiny muted">Per currency · closed trades only for trading P&amp;L</span>
+            </div>
+            <div className="stack mt8" style={{ gap: 10 }}>
+              {financeRows.map((row) => {
+                const status = challengeCashStatus(row);
+                const returnText = hidden ? '••••' : row.returnPct === null ? '—' : `${row.returnPct >= 0 ? '+' : ''}${row.returnPct.toFixed(1)}%`;
+                return (
+                  <div key={row.currency} className="prop-tile">
+                    <div className="hrow between" style={{ flexWrap: 'wrap', gap: 8 }}>
+                      <b>{row.currency} · cash result</b>
+                      <span className={`pill ${statusClass(status)}`}>{statusLabel(status)}</span>
+                    </div>
+                    <div className="grid g3 mt8">
+                      <div className="kv"><div className="k">Challenge costs</div><div className="v">{row.hasCashData ? money(row.challengeCost, row.currency, hidden) : '—'}</div></div>
+                      <div className="kv"><div className="k">Payouts received</div><div className="v">{row.hasCashData ? money(row.payoutsReceived, row.currency, hidden) : '—'}</div></div>
+                      <div className="kv"><div className="k">Cash result</div><div className="v">{row.hasCashData ? <PnL value={row.cashResult} currency={row.currency} hidden={hidden} /> : '—'}</div></div>
+                      <div className="kv"><div className="k">Trading P&amp;L (separate)</div><div className="v"><PnL value={row.tradingPnl} currency={row.currency} hidden={hidden} /></div></div>
+                      <div className="kv"><div className="k">Return on challenge spend</div><div className="v small">{returnText}</div></div>
+                      <div className="kv"><div className="k">Challenges</div><div className="v">{row.challengeCount}</div></div>
+                    </div>
+                    {row.hasCashData && row.missingCashData > 0 && <p className="tiny muted mt8">Some accounts have a blank cost or payout field. The amounts above are known subtotals, not a final verdict; complete those fields in rule detail.</p>}
+                    {!row.hasCashData && <p className="tiny muted mt8">Add challenge purchase costs and payouts received in rule detail to calculate your cash profitability.</p>}
+                  </div>
+                );
+              })}
+            </div>
+            <p className="tiny muted mt8">Cash result measures money received minus money paid for challenges. It does not add evaluation-account trading P&amp;L, avoiding double-counting when payouts are withdrawals of account profits.</p>
+          </section>
         </>
       )}
 
@@ -466,8 +539,8 @@ export function PropAccounts() {
 
 function CreateChallengeForm({ onClose, onToast }: { onClose: () => void; onToast: (m: string) => void }) {
   const { patch } = useStore();
-  const [f, setF] = useState({ name: '', broker: '', type: 'Evaluation', baseCurrency: 'USD', startingBalance: '50000', profitTarget: '3000', dailyLossLimit: '2500', maxDrawdown: '2500', minTradingDays: '5', consistencyPct: '40' });
-  const [trailing, setTrailing] = useState(false);
+  const [f, setF] = useState({ name: '', broker: '', type: 'Evaluation', baseCurrency: 'USD', startingBalance: '50000', profitTarget: '3000', dailyLossLimit: '2500', maxDrawdown: '2500', minTradingDays: '5', consistencyPct: '40', challengeCost: '', payoutsReceived: '', rulesNotes: '', challengeInstrument: '', evaluationPhase: '' });
+  const [drawdownType, setDrawdownType] = useState<DrawdownType>('static');
   const [consistency, setConsistency] = useState(true);
   const [err, setErr] = useState('');
   const set = (k: string, v: string) => setF((o) => ({ ...o, [k]: v }));
@@ -476,34 +549,59 @@ function CreateChallengeForm({ onClose, onToast }: { onClose: () => void; onToas
     <form onSubmit={(e) => {
       e.preventDefault();
       if (!f.name.trim()) return setErr('Account name is required.');
+      if (!CHALLENGE_INSTRUMENT_OPTIONS.some((o) => o.value === f.challengeInstrument)) return setErr('Select Futures, CFDs or Perpetuals.');
+      if (f.type === 'Evaluation' && f.challengeInstrument === 'CFDs' && f.evaluationPhase !== '1' && f.evaluationPhase !== '2') return setErr('Select 1 Phase or 2 Phase Evaluation for CFDs.');
+      const challengeCost = numOrUndef(f.challengeCost);
+      const payoutsReceived = numOrUndef(f.payoutsReceived);
+      if (challengeCost === undefined) return setErr('Enter the challenge purchase cost as a non-negative number (use 0 if not paid yet).');
+      if (payoutsReceived === undefined) return setErr('Enter payouts received as a non-negative number (use 0 if none yet).');
       const a: Account = {
         id: uid('acc-'), name: f.name.trim(), broker: f.broker.trim() || 'Prop firm (user-configured)',
         type: f.type as Account['type'], baseCurrency: f.baseCurrency,
         startingBalance: numOrUndef(f.startingBalance) ?? 0, profitTarget: numOrUndef(f.profitTarget),
         dailyLossLimit: numOrUndef(f.dailyLossLimit), maxDrawdown: numOrUndef(f.maxDrawdown),
-        trailingDrawdown: trailing, consistencyRule: consistency, consistencyPct: numOrUndef(f.consistencyPct),
-        minTradingDays: numOrUndef(f.minTradingDays), createdAt: new Date().toISOString(),
+        drawdownType, trailingDrawdown: drawdownType !== 'static',
+        challengeInstrument: f.challengeInstrument as ChallengeInstrument,
+        evaluationPhase: f.type === 'Evaluation' && f.challengeInstrument === 'CFDs' ? f.evaluationPhase as EvaluationPhase : undefined,
+        consistencyRule: consistency, consistencyPct: numOrUndef(f.consistencyPct),
+        minTradingDays: numOrUndef(f.minTradingDays), challengeCost, payoutsReceived,
+        rulesNotes: f.rulesNotes.trim(), createdAt: new Date().toISOString(),
       };
       patch((s) => ({ ...s, accounts: [...s.accounts, a] }));
       onToast(`Challenge account “${a.name}” created with your rules.`);
       onClose();
     }}>
-      {err && <div className="notice" role="alert" style={{ borderColor: '#7f1d2d', background: 'var(--red-bg)', color: 'var(--red)', marginBottom: 12 }}>{err}</div>}
+      {err && <div className="notice red" role="alert" style={{ marginBottom: 12 }}>{err}</div>}
       <div className="grid g2">
         <div className="field"><label className="flabel" htmlFor="pc-name">Account name *</label><input id="pc-name" value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="Eval · 50K Challenge" required /></div>
-        <div className="field"><label className="flabel" htmlFor="pc-type">Type</label><ModernSelect id="pc-type" ariaLabel="Account type" value={f.type} onChange={(v) => set('type', v)} options={['Evaluation', 'Funded', 'Personal'].map((x) => ({ value: x, label: x }))} /></div>
+        <div className="field"><label className="flabel" htmlFor="pc-type">Type</label><ModernSelect id="pc-type" ariaLabel="Account type" value={f.type} onChange={(v) => setF((o) => ({ ...o, type: v, evaluationPhase: v === 'Funded' ? '' : o.evaluationPhase }))} options={['Evaluation', 'Funded'].map((x) => ({ value: x, label: x }))} /></div>
         <div className="field"><label className="flabel" htmlFor="pc-broker">Firm / platform (label only)</label><input id="pc-broker" value={f.broker} onChange={(e) => set('broker', e.target.value)} placeholder="Your prop firm name" /></div>
-        <div className="field"><label className="flabel" htmlFor="pc-bal">Starting balance</label><input id="pc-bal" type="number" value={f.startingBalance} onChange={(e) => set('startingBalance', e.target.value)} /></div>
-        <div className="field"><label className="flabel" htmlFor="pc-target">Profit target</label><input id="pc-target" type="number" value={f.profitTarget} onChange={(e) => set('profitTarget', e.target.value)} /></div>
-        <div className="field"><label className="flabel" htmlFor="pc-daily">Daily loss limit</label><input id="pc-daily" type="number" value={f.dailyLossLimit} onChange={(e) => set('dailyLossLimit', e.target.value)} /></div>
-        <div className="field"><label className="flabel" htmlFor="pc-dd">Total drawdown limit</label><input id="pc-dd" type="number" value={f.maxDrawdown} onChange={(e) => set('maxDrawdown', e.target.value)} /></div>
-        <div className="field"><label className="flabel" htmlFor="pc-days">Minimum trading days</label><input id="pc-days" type="number" value={f.minTradingDays} onChange={(e) => set('minTradingDays', e.target.value)} /></div>
-        <div className="field"><label className="flabel" htmlFor="pc-cons">Consistency % (best day max)</label><input id="pc-cons" type="number" value={f.consistencyPct} onChange={(e) => set('consistencyPct', e.target.value)} /></div>
+        <div className="field"><label className="flabel" htmlFor="pc-currency">Base currency</label><ModernSelect id="pc-currency" ariaLabel="Challenge base currency" value={f.baseCurrency} onChange={(v) => set('baseCurrency', v)} options={['USD', 'EUR', 'GBP', 'MAD', 'AED', 'JPY'].map((c) => ({ value: c, label: c }))} /></div>
+        <div className="field"><label className="flabel" htmlFor="pc-instrument">Challenge instrument *</label><ModernSelect id="pc-instrument" ariaLabel="Challenge instrument" value={f.challengeInstrument} placeholder="Select instrument" options={CHALLENGE_INSTRUMENT_OPTIONS} onChange={(v) => {
+          const instrument = v as ChallengeInstrument;
+          setF((o) => ({ ...o, challengeInstrument: instrument, evaluationPhase: instrument === 'CFDs' ? o.evaluationPhase : '' }));
+        }} /></div>
+        {f.type === 'Evaluation' && f.challengeInstrument === 'CFDs' && <div className="field"><label className="flabel" htmlFor="pc-evaluation-phase">CFD evaluation phase *</label><ModernSelect id="pc-evaluation-phase" ariaLabel="CFD evaluation phase" value={f.evaluationPhase} placeholder="Select phase" options={EVALUATION_PHASE_OPTIONS} onChange={(v) => set('evaluationPhase', v)} /></div>}
+        <div className="field"><label className="flabel" htmlFor="pc-bal">Starting balance</label><input id="pc-bal" type="number" min="0" step="any" value={f.startingBalance} onChange={(e) => set('startingBalance', e.target.value)} /></div>
+        <div className="field"><label className="flabel" htmlFor="pc-target">Profit target</label><input id="pc-target" type="number" min="0" step="any" value={f.profitTarget} onChange={(e) => set('profitTarget', e.target.value)} /></div>
+        <div className="field"><label className="flabel" htmlFor="pc-daily">Daily loss limit</label><input id="pc-daily" type="number" min="0" step="any" value={f.dailyLossLimit} onChange={(e) => set('dailyLossLimit', e.target.value)} /></div>
+        <div className="field"><label className="flabel" htmlFor="pc-dd">Total drawdown limit</label><input id="pc-dd" type="number" min="0" step="any" value={f.maxDrawdown} onChange={(e) => set('maxDrawdown', e.target.value)} /></div>
+        <div className="field"><label className="flabel" htmlFor="pc-dd-type">Drawdown type</label><ModernSelect id="pc-dd-type" ariaLabel="Drawdown type" value={drawdownType} onChange={(v) => setDrawdownType(v as DrawdownType)} options={DRAWDOWN_TYPE_OPTIONS} /></div>
+        <div className="field"><label className="flabel" htmlFor="pc-days">Minimum trading days</label><input id="pc-days" type="number" min="0" step="any" value={f.minTradingDays} onChange={(e) => set('minTradingDays', e.target.value)} /></div>
+        <div className="field"><label className="flabel" htmlFor="pc-cons">Consistency % (best day max)</label><input id="pc-cons" type="number" min="0" step="any" value={f.consistencyPct} onChange={(e) => set('consistencyPct', e.target.value)} /></div>
+        <div className="field"><label className="flabel" htmlFor="pc-cost">Challenge purchase cost *</label><input id="pc-cost" type="number" min="0" step="any" required value={f.challengeCost} onChange={(e) => set('challengeCost', e.target.value)} placeholder="0 if not paid yet" /></div>
+        <div className="field"><label className="flabel" htmlFor="pc-payouts">Payouts received (total) *</label><input id="pc-payouts" type="number" min="0" step="any" required value={f.payoutsReceived} onChange={(e) => set('payoutsReceived', e.target.value)} placeholder="0 if none yet" /></div>
       </div>
-      <div className="hrow" style={{ flexWrap: 'wrap', gap: 16 }}>
-        <label className="hrow small"><Switch checked={trailing} onChange={setTrailing} label="Trailing drawdown" /> Trailing drawdown</label>
+      {f.type === 'Funded' && f.challengeInstrument === 'CFDs' && <p className="tiny muted mt4">Funded CFD accounts do not require an evaluation phase.</p>}
+      <div className="field mt8">
+        <label className="flabel" htmlFor="pc-rules">Additional firm rules / notes</label>
+        <textarea id="pc-rules" rows={3} value={f.rulesNotes} onChange={(e) => set('rulesNotes', e.target.value)} placeholder="Floating loss limit, risk per trade, news trading, consistency…" />
+        <p className="tiny muted mt4">Add the other rules from your prop firm’s contract here. They are reference notes; only the numeric limits above drive warnings.</p>
+      </div>
+      <div className="hrow" style={{ flexWrap: 'wrap', gap: 16, marginTop: 10 }}>
         <label className="hrow small"><Switch checked={consistency} onChange={setConsistency} label="Consistency rule" /> Consistency rule</label>
       </div>
+      <p className="tiny muted mt8">Cost and payout amounts use the account’s base currency. Cash result = payouts received − challenge purchase costs; trading P&amp;L is tracked separately to avoid double-counting payouts.</p>
       <div className="hrow mt14" style={{ justifyContent: 'flex-end' }}><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><button type="submit" className="btn primary"><Icon name="check" size={14} /> Create account</button></div>
     </form>
   );
@@ -1187,7 +1285,7 @@ export function Settings() {
               { icon: 'edit', title: 'Manual entry', state: 'AVAILABLE', cls: 'green', text: 'Full manual trade form with executions, stops, targets, emotions and rule-adherence fields.' },
             ].map((c) => (
               <div className="card" key={c.title}>
-                <div className="hrow between"><span className="fic" style={{ width: 38, height: 38, borderRadius: 10, background: 'var(--teal-dim)', display: 'grid', placeItems: 'center', color: 'var(--teal)' }}><Icon name={c.icon} size={18} /></span><span className={`pill ${c.cls}`}>{c.state}</span></div>
+                <div className="hrow between"><span className="fic" style={{ width: 38, height: 38, borderRadius: 8, background: 'var(--teal-dim)', display: 'grid', placeItems: 'center', color: 'var(--teal)' }}><Icon name={c.icon} size={18} /></span><span className={`pill ${c.cls}`}>{c.state}</span></div>
                 <h3 className="mt8">{c.title}</h3><p className="prose">{c.text}</p>
               </div>
             ))}
@@ -1264,9 +1362,10 @@ export function Settings() {
           </section>
           <section className="card">
             <h3>Dashboard widgets</h3>
+            <p className="sub">Show or hide Overview widgets — reorder them with the arrows in the dashboard’s “Edit widgets” panel.</p>
             <div className="stack mt8" style={{ gap: 9 }}>
-              {Object.entries({ summary: 'Summary cards', dailyChart: 'Daily P&L chart', cumulative: 'Cumulative P&L', calendar: 'Performance calendar', consistency: 'Consistency score', recentTrades: 'Recent trades', recentNotes: 'Recent notes', propProgress: 'Prop progress' }).map(([k, label]) => (
-                <label key={k} className="hrow between"><span className="small">{label}</span><Switch checked={s.widgets[k] !== false} onChange={(v) => patchSettings({ widgets: { ...s.widgets, [k]: v } })} label={label} /></label>
+              {DASHBOARD_WIDGETS.map((w) => (
+                <label key={w.key} className="hrow between"><span className="small">{w.label}</span><Switch checked={s.widgets[w.key] !== false} onChange={(v) => patchSettings({ widgets: { ...s.widgets, [w.key]: v } })} label={w.label} /></label>
               ))}
             </div>
           </section>
@@ -1289,7 +1388,7 @@ export function Settings() {
               <div className="kv"><div className="k">Sample (demo) trades</div><div className="v">{int(state.trades.filter((t) => t.isDemo).length)}</div></div>
             </dl>
           </section>
-          <section className="card" style={{ borderColor: '#7f1d2d' }}>
+          <section className="card" style={{ borderColor: 'var(--red)' }}>
             <h3 style={{ color: 'var(--red)' }}>Danger zone</h3>
             <p className="prose mt8">Reset restores the original sample dataset (your edits are lost). Delete-all removes every trade, note and journal entry but keeps accounts/settings. Export first if unsure.</p>
             <div className="hrow mt14" style={{ flexWrap: 'wrap' }}>
